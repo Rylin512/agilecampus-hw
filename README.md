@@ -21,7 +21,7 @@
 
 ## 技术栈
 
-Next.js 16 (App Router, Turbopack) · React 19 · TypeScript · PostgreSQL 16 + Drizzle ORM · Auth.js v5 (JWT) · Vercel AI SDK v5 (DeepSeek / openai-compatible) · Tailwind CSS v4 · Vitest
+Next.js 16 (App Router, Turbopack) · React 19 · TypeScript · PostgreSQL 16 + Drizzle ORM · Auth.js v5 (JWT) · Vercel AI SDK v5 (华为云 MaaS / openai-compatible) · Tailwind CSS v4 · Vitest
 
 ## 本地启动
 
@@ -93,7 +93,7 @@ cp .env.example .env
 #   AUTH_SECRET=$(openssl rand -base64 32)
 #   POSTGRES_PASSWORD=<强密码>          # db 密码，compose 变量插值单一来源
 #   AGILECAMPUS_URL=https://<对外域名>   # 飞书 OAuth 回调据此拼跳转
-#   DEEPSEEK_API_KEY / FEISHU_APP_ID / FEISHU_APP_SECRET=<真值>
+#   HUAWEI_MAAS_API_KEY / FEISHU_APP_ID / FEISHU_APP_SECRET=<真值>
 #   FEISHU_REDIRECT_URI=https://<对外域名>/api/auth/feishu/callback
 #   CRON_SECRET=$(openssl rand -hex 32)
 nano .env
