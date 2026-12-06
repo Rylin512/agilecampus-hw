@@ -481,3 +481,77 @@
     transform: none;
   }
 }
+
+/* ============================================================
+   登录 / 注册页 · 完全锁定为原版白色 Soft UI（免疫 html[data-ui="glass"]）
+   无论 localStorage 存 soft 还是 glass，此处变量与控件均还原为浅色 Soft UI
+   ============================================================ */
+html[data-ui="glass"] .auth {
+  color-scheme: light;
+
+  --color-canvas: #f1f5f9;
+  --color-surface: #ffffff;
+  --color-sunken: #eef2f8;
+  --color-ink: #1f2937;
+  --color-ink-soft: #475569;
+  --color-ink-faint: #64748b;
+  --color-ink-heading: #111827;
+  --color-line: #e6ebf3;
+  --color-line-strong: #dbe3ee;
+
+  --color-primary: #6366f1;
+  --color-primary-hover: #4f46e5;
+  --color-primary-soft: #eef2ff;
+  --color-primary-ring: #c7d2fe;
+  --color-accent: #ec4899;
+  --color-accent-soft: #fce7f3;
+  --color-high: #ef4444;
+  --color-high-soft: #fee2e2;
+  --color-danger: #ef4444;
+
+  --shadow-card: 0 12px 32px rgba(148, 163, 184, 0.25);
+  --shadow-card-hover: 0 24px 48px rgba(99, 102, 241, 0.2);
+  --shadow-pop: 0 20px 48px rgba(100, 116, 139, 0.22), 0 8px 18px rgba(99, 102, 241, 0.08);
+  --shadow-button: 0 10px 24px rgba(99, 102, 241, 0.25);
+  --shadow-button-hover: 0 18px 32px rgba(99, 102, 241, 0.35);
+
+  --font-ui-sans: var(--font-inter), "Inter", "Nunito", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-ui-display: var(--font-ui-sans);
+  --font-sans: var(--font-ui-sans);
+  --font-display: var(--font-ui-display);
+
+  color: var(--color-ink);
+  background-color: var(--color-canvas);
+}
+
+html[data-ui="glass"] .auth input,
+html[data-ui="glass"] .auth select,
+html[data-ui="glass"] .auth textarea {
+  color-scheme: light;
+}
+html[data-ui="glass"] .auth input[type="checkbox"],
+html[data-ui="glass"] .auth input[type="radio"] {
+  accent-color: #6366f1;
+}
+
+html[data-ui="glass"] .auth .ac-btn {
+  background-color: var(--color-primary);
+  color: #ffffff;
+}
+html[data-ui="glass"] .auth .ac-btn:hover:not(:disabled) {
+  background-color: var(--color-primary-hover);
+}
+html[data-ui="glass"] .auth .ac-brand-mark {
+  background-image: linear-gradient(135deg, #818cf8 0%, #6366f1 52%, #ec4899 100%);
+  border: 0;
+  color: #ffffff;
+  font-family: var(--font-display);
+}
+html[data-ui="glass"] .auth .ac-brand-word {
+  background-image: linear-gradient(92deg, #6366f1 0%, #8b5cf6 48%, #ec4899 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-family: var(--font-display);
+}

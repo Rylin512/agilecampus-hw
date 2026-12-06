@@ -146,16 +146,26 @@
   margin-top: 8px;
 }
 
-/* 统计卡的字号同时跟卡片的宽、高走：拖宽按宽度系数放大，拖高按高度系数放大，
-   取两者较小值 —— 卡片怎么变都既铺满又不溢出。标签也按同一套轴缩放。 */
+/* 统计卡：左字右数横向居中对齐（soft 与 glass 同步生效） */
+.dw-stat {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .dw-stat-label {
-  font-size: calc(clamp(0.75rem, min(5cqi, 11cqh), 1.25rem) * var(--dw-fs-factor));
+  font-size: calc(0.95rem * var(--dw-fs-factor));
+  font-weight: 500;
   line-height: 1.35;
+  white-space: nowrap;
 }
 
 .dw-stat-value {
   font-size: calc(clamp(1.5rem, min(22cqi, 64cqh), 7rem) * var(--dw-fs-factor));
-  line-height: 1.05;
+  line-height: 1;
+  margin-top: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2151,35 +2161,36 @@ html[data-ui="glass"] .dw-tile-value,
 html[data-ui="glass"] .dw-clock-time,
 html[data-ui="glass"] .dw-countdown-value,
 html[data-ui="glass"] .dw-focus-time {
-  font-family: var(--font-nocturne), Georgia, "Times New Roman", serif;
+  font-family: var(--font-ui-display);
+  font-variant-numeric: tabular-nums;
   background-image: none;
   -webkit-text-fill-color: currentColor;
 }
 
-/* 消灭白/淡粉实底逾期卡与待审批警示卡：恢复通透暗夜毛玻璃底，仅用克制珊瑚红文字与左侧细光条提示 */
+/* 消灭白/淡粉实底与左侧红边：零红边，仅靠内部珊瑚红文字与逾期胶囊预警 */
 html[data-ui="glass"] .dashboard-shell,
 html[data-ui="glass"] .rail-shell {
   --dw-overdue-ink: #fda4af;
   --dw-overdue-soft: rgba(255, 255, 255, 0.06);
-  --dw-overdue-line: rgba(244, 63, 94, 0.36);
+  --dw-overdue-line: var(--color-glass-border);
 }
 html[data-ui="glass"] .dw-stat.is-alert {
   background-color: transparent;
-  box-shadow: inset 3px 0 0 rgba(244, 63, 94, 0.75);
+  box-shadow: none;
 }
 html[data-ui="glass"] .dashboard-widget-alert {
   box-shadow: var(--shadow-card);
 }
 html[data-ui="glass"] .dashboard-widget-alert .dashboard-widget-inner {
   background-color: var(--color-glass-fill);
-  border-color: rgba(244, 63, 94, 0.35);
-  box-shadow: inset 3px 0 0 rgba(244, 63, 94, 0.72);
+  border: 1px solid var(--color-glass-border);
+  box-shadow: none;
 }
 html[data-ui="glass"] .workbench-card.is-overdue,
 html[data-ui="glass"] .workbench-card.is-overdue.proj-ghost {
   background-color: rgba(255, 255, 255, 0.06);
-  border-color: rgba(244, 63, 94, 0.35);
-  box-shadow: inset 3px 0 0 rgba(244, 63, 94, 0.72);
+  border: 1px solid var(--color-glass-border);
+  box-shadow: none;
 }
 html[data-ui="glass"] .schedule-day-modal {
   background-color: rgba(11, 19, 34, 0.94);

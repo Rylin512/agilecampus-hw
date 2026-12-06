@@ -55,11 +55,10 @@
   /* 语义 · 未读提醒 / 危险动作：柔红 */
   --color-danger: #ef4444;
 
-  /* 字体：全站 Inter（中文回落到系统黑体），不再用衬线 / 艺术字标题 */
-  --font-sans: var(--font-inter), "Nunito", ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-display: var(--font-inter), "Nunito", ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  /* 语义字体变量映射：实际值由 :root（soft）与 html[data-ui="glass"] 隔离定义 */
+  --font-sans: var(--font-ui-sans);
+  --font-display: var(--font-ui-display);
+  --font-mono: var(--font-ui-mono);
 
   /* 字号阶梯：12 / 14 / 16 / 20 / 28 / 36 */
   --text-xs: 0.75rem;
@@ -85,6 +84,12 @@
 }
 
 :root {
+  /* 浅色 Soft UI 语义字体栈（Inter + 现代中文无衬线，严禁回退宋体） */
+  --font-ui-sans: var(--font-inter), "Inter", "Nunito", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-ui-display: var(--font-ui-sans);
+  --font-ui-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
   /* 彩色柔光：阴影不靠纯黑，靠带色相的漫射光把卡片「托起来」 */
   --shadow-card: 0 12px 32px rgba(148, 163, 184, 0.25);
   --shadow-card-hover: 0 24px 48px rgba(99, 102, 241, 0.2);
@@ -120,13 +125,27 @@ strong {
   font-weight: 600;
 }
 
-/* 展示标题：Inter 600，字距略收；不再使用衬线 / 艺术字与渐变文字 */
+/* 展示标题：统一绑定 --font-ui-display，开启等宽数字防止切换抖动 */
 .font-display {
-  font-family: var(--font-display);
+  font-family: var(--font-ui-display);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
   line-height: 1.25;
   text-wrap: balance;
+}
+
+/* 表格与等宽代码：统一等宽数字与 --font-ui-mono */
+table td,
+table th {
+  font-variant-numeric: tabular-nums;
+}
+code,
+pre,
+kbd,
+samp,
+.font-mono {
+  font-family: var(--font-ui-mono);
 }
 
 /* 文本选中色：主色系的低饱和底色 */
@@ -570,10 +589,16 @@ button:not(:disabled) {
 html[data-ui="glass"] {
   color-scheme: dark;
 
-  /* Nocturne 字体栈（仅在 html[data-ui="glass"] 生效，soft 保持原版 Inter） */
-  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, -apple-system,
-    BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --font-display: var(--font-sans);
+  /* Nocturne 语义字体栈（仅在 html[data-ui="glass"] 生效，soft 保持原版 Inter）
+     严禁回退 serif/宋体：Fraunces 负责拉丁/数字，中文直接回退现代无衬线黑体 */
+  --font-ui-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-ui-display: var(--font-nocturne), var(--font-inter), "Inter",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-ui-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --font-sans: var(--font-ui-sans);
+  --font-display: var(--font-ui-display);
+  --font-mono: var(--font-ui-mono);
 
   /* Nocturne 基底与光学变量 */
   --color-night-deep: #060a13;
@@ -777,7 +802,7 @@ html[data-ui="glass"] .ac-brand-mark {
   border: 1px solid rgb(255 255 255 / 0.20);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
   color: var(--color-champagne);
-  font-family: var(--font-nocturne), Georgia, "Times New Roman", serif;
+  font-family: var(--font-ui-display);
 }
 html[data-ui="glass"] .ac-brand-word {
   background-image: none;
@@ -785,11 +810,11 @@ html[data-ui="glass"] .ac-brand-word {
   background-clip: border-box;
   -webkit-text-fill-color: rgba(255, 255, 255, 0.95);
   color: rgba(255, 255, 255, 0.95);
-  font-family: var(--font-nocturne), Georgia, "Times New Roman", serif;
+  font-family: var(--font-ui-display);
   letter-spacing: -0.01em;
 }
 html[data-ui="glass"] .font-nocturne {
-  font-family: var(--font-nocturne), Georgia, "Times New Roman", serif;
+  font-family: var(--font-ui-display);
   font-optical-sizing: auto;
   font-variant-numeric: tabular-nums;
 }

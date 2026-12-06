@@ -392,3 +392,123 @@
     transform: none;
   }
 }
+
+/* ============================================================
+   欢迎页 · Glassmorphism 暗夜玻璃适配（严格限定在 html[data-ui="glass"]）
+   换皮不换骨：不改动任何布局与间距，不影响 data-ui="soft" 浅色原版
+   ============================================================ */
+html[data-ui="glass"] .welcome,
+html[data-ui="glass"] .welcome.day {
+  --ink: #ffffff;
+  --ink-soft: rgba(255, 255, 255, 0.82);
+  --ink-faint: #94aecf;
+
+  color: var(--ink);
+  background-color: #0b1322;
+  background-image:
+    radial-gradient(52% 42% at 10% -4%, rgba(51, 81, 122, 0.42), transparent 65%),
+    radial-gradient(44% 36% at 92% 6%, rgba(228, 184, 99, 0.16), transparent 62%),
+    radial-gradient(48% 40% at 78% 102%, rgba(51, 81, 122, 0.28), transparent 64%);
+}
+
+html[data-ui="glass"] .welcome .bg::after {
+  background: none;
+}
+
+html[data-ui="glass"] .welcome .blob.b1 {
+  background: radial-gradient(circle, rgba(51, 81, 122, 0.34), transparent 70%);
+}
+html[data-ui="glass"] .welcome .blob.b2 {
+  background: radial-gradient(circle, rgba(228, 184, 99, 0.14), transparent 72%);
+}
+html[data-ui="glass"] .welcome .blob.b3 {
+  background: radial-gradient(circle, rgba(51, 81, 122, 0.24), transparent 72%);
+}
+
+html[data-ui="glass"] .welcome .brand .dot {
+  background: var(--color-champagne);
+  box-shadow: 0 0 12px rgba(228, 184, 99, 0.55);
+}
+html[data-ui="glass"] .welcome .brand .name {
+  color: rgba(255, 255, 255, 0.88);
+  font-family: var(--font-ui-display);
+}
+html[data-ui="glass"] .welcome .brand .name b {
+  color: #ffffff;
+}
+
+html[data-ui="glass"] .welcome .date {
+  color: #94aecf;
+}
+html[data-ui="glass"] .welcome .greet {
+  color: rgba(255, 255, 255, 0.92);
+}
+html[data-ui="glass"] .welcome .quote {
+  color: rgba(255, 255, 255, 0.78);
+}
+html[data-ui="glass"] .welcome .quote-by {
+  color: #7c9cc4;
+}
+
+/* 超大时钟：Nocturne 展示衬线 + 等宽数字，数字纯白、冒号香槟金；放宽字距避免衬线发挤 */
+html[data-ui="glass"] .welcome .clock {
+  font-family: var(--font-ui-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+html[data-ui="glass"] .welcome .clock .t {
+  color: #ffffff;
+  background-image: none;
+  -webkit-text-fill-color: #ffffff;
+}
+html[data-ui="glass"] .welcome .clock .sep {
+  color: var(--color-champagne);
+  -webkit-text-fill-color: var(--color-champagne);
+  margin-inline: 0.06em;
+}
+
+/* 5 个任务状态胶囊：中性微透毛玻璃，仅「已逾期」保留珊瑚红圆点 */
+html[data-ui="glass"] .welcome .chip,
+html[data-ui="glass"] .welcome .chip.c1,
+html[data-ui="glass"] .welcome .chip.c2,
+html[data-ui="glass"] .welcome .chip.c3,
+html[data-ui="glass"] .welcome .chip.c4,
+html[data-ui="glass"] .welcome .chip.c5 {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 12px 28px rgba(3, 7, 18, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+html[data-ui="glass"] .welcome .chip b {
+  color: #ffffff;
+}
+html[data-ui="glass"] .welcome .c-dot.overdue {
+  background: #fb7185;
+  box-shadow: 0 0 8px rgba(251, 113, 133, 0.5);
+}
+html[data-ui="glass"] .welcome .c-dot.today,
+html[data-ui="glass"] .welcome .c-dot.doing {
+  background: var(--color-champagne);
+  box-shadow: 0 0 8px rgba(228, 184, 99, 0.45);
+}
+html[data-ui="glass"] .welcome .c-dot.week,
+html[data-ui="glass"] .welcome .c-dot.plan {
+  background: #7c9cc4;
+  box-shadow: none;
+}
+
+/* 底部「进入工作台 →」香槟金主按钮：高对比深墨字 */
+html[data-ui="glass"] .welcome .enter {
+  background: var(--color-champagne);
+  color: #060a13;
+  box-shadow: 0 12px 28px rgba(228, 184, 99, 0.28);
+}
+html[data-ui="glass"] .welcome .enter:hover {
+  background: #ecc67b;
+  color: #060a13;
+  box-shadow: 0 18px 36px rgba(228, 184, 99, 0.38);
+}
