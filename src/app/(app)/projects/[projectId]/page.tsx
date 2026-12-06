@@ -15,7 +15,7 @@ import {
 } from "@/lib/approval";
 import { countTaskStatuses } from "@/lib/task-status-counts";
 import { getMyPermissions } from "@/lib/team-permissions";
-import { countProjectAttachments } from "@/lib/attachment";
+import { listProjectAttachmentCenter } from "@/lib/attachment";
 import { listPropertyDefs } from "@/lib/properties";
 import { parseDbFilters, applyDbFilters } from "@/lib/task-database-filters";
 import { AcceptanceControl } from "./acceptance-control";
@@ -34,6 +34,7 @@ import { ProjectCommentList } from "./project-comment-list";
 import { TaskStatusPie } from "./task-status-pie";
 import { LastProjectTracker } from "./last-project-tracker";
 import { ProjectPageHeader } from "./project-nav";
+import { AttachmentCenterCard } from "./attachment-center-card";
 import { ScrollReveal } from "@/components/scroll-reveal";
 
 export default async function ProjectPage({
@@ -61,7 +62,7 @@ export default async function ProjectPage({
     members,
     teamLabels,
     projectBoardComments,
-    attachmentCount,
+    attachmentCenterTasks,
     propertyDefs,
   ] = await Promise.all([
     listProjectMilestones(session.user.id, projectId),
@@ -71,9 +72,25 @@ export default async function ProjectPage({
     listTeamMembers(project.teamId),
     listTeamLabels(session.user.id, project.teamId),
     listProjectBoardComments(session.user.id, projectId),
-    countProjectAttachments(projectId),
+    listProjectAttachmentCenter(session.user.id, projectId),
     listPropertyDefs(session.user.id, projectId),
   ]);
+
+  const allProjectAttachments = attachmentCenterTasks
+    .flatMap((t) =>
+      t.attachments.map((f) => ({
+        id: f.id,
+        filename: f.filename,
+        mimeType: f.mimeType,
+        size: f.size,
+        createdAt: f.createdAt,
+        taskId: t.id,
+        taskTitle: t.title,
+      })),
+    )
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const attachmentCount = allProjectAttachments.length;
+  const recentAttachments = allProjectAttachments.slice(0, 4).map(({ createdAt: _c, ...rest }) => rest);
 
   // 任务数据库（只读总览表）的按类型筛选：URL dbf 参数 → 点选式筛选态
   const dbFilters = parseDbFilters(typeof sp.dbf === "string" ? sp.dbf : null);
@@ -175,7 +192,7 @@ export default async function ProjectPage({
         isAdmin={isAdmin}
       />
 
-      <section className="space-y-3">
+      <section className="space-y-4">
         <h2 className="font-medium text-ink">看板</h2>
         <FilterBar
           members={members.map((m) => ({ id: m.id, name: m.name }))}
@@ -225,7 +242,7 @@ export default async function ProjectPage({
 
       {/* 任务数据库：Notion 数据库式的任务总览（只读，操作在看板/详情页） */}
       {/* 任务数据库：Notion 式只读总览表 + 按类型筛选（URL dbf 参数，服务端过滤） */}
-      <ScrollReveal as="section" className="space-y-2">
+      <ScrollReveal as="section" className="space-y-4">
         <TaskDatabaseFilterBar
           defs={propertyDefs.map((d) => ({
             id: d.id,
@@ -249,7 +266,7 @@ export default async function ProjectPage({
       {/* 新建任务与附件中心并排一行：任务卡收窄，附件中心做固定宽度的入口卡 */}
       <ScrollReveal
         delay={40}
-        className={`grid items-stretch gap-4 ${
+        className={`grid items-stretch gap-6 ${
           canWrite ? "lg:grid-cols-[minmax(0,1fr)_30rem] lg:min-h-80" : ""
         }`}
       >
@@ -262,30 +279,11 @@ export default async function ProjectPage({
             projectEnd={project.endDate}
           />
         )}
-        <Link
-          href={`/projects/${projectId}/attachments`}
-          className="ac-card flex flex-col justify-center gap-1.5 p-4 transition-colors hover:border-primary/60 hover:bg-primary-soft/30"
-        >
-          <span className="flex items-center gap-2 font-medium text-ink">
-            <svg
-              viewBox="0 0 16 16"
-              className="h-4 w-4 shrink-0 text-ink-soft"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.3"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M13 7.5 8.6 12a3.2 3.2 0 0 1-4.6-4.6l4.6-4.6a2.1 2.1 0 0 1 3 3L7 10.2a1.05 1.05 0 0 1-1.5-1.5l4.1-4.1" />
-            </svg>
-            附件中心
-          </span>
-          <span className="text-xs text-ink-faint">
-            {attachmentCount > 0
-              ? `已归档 ${attachmentCount} 个文件`
-              : "按任务上传与查看项目文件"}
-          </span>
-        </Link>
+        <AttachmentCenterCard
+          projectId={projectId}
+          totalCount={attachmentCount}
+          recentAttachments={recentAttachments}
+        />
       </ScrollReveal>
 
       {/* 项目留言板：对标任务留言板，挂在新任务与最新记录之间 */}
@@ -302,7 +300,7 @@ export default async function ProjectPage({
 
       {/* 底部信息区：最新记录 + 任务分布。两块与「新建任务」卡等高（20rem），
           记录再多也只内部滚动，不再把页面撑长 */}
-      <ScrollReveal delay={40} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_30rem]">
+      <ScrollReveal delay={40} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_30rem]">
         <div className="h-80">
           {/* 本项目专属口径：只统计该项目的记录（不限「分配给我」）；「清除记录」只清自己视角 */}
           <ActivityFeed

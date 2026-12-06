@@ -444,7 +444,7 @@ export function LibraryBrowser({
   const folderCount = view.folders.length;
 
   return (
-    <div className="library-browser space-y-4">
+    <div className="library-browser space-y-6">
       <div className="flex flex-wrap items-center gap-2">
         {view.folder && (
           <button

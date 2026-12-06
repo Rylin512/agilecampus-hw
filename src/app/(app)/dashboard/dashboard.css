@@ -13,7 +13,7 @@
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   grid-auto-rows: 32px;
-  gap: 12px;
+  gap: 20px;
 }
 
 .dashboard-widget {
@@ -1117,7 +1117,7 @@ body.proj-cosmic .dashboard-widget-alert .dashboard-widget-inner {
   .dashboard-grid {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 20px;
   }
   .dashboard-widget {
     grid-column: auto !important;
@@ -1454,7 +1454,7 @@ body.proj-cosmic .app-rail .dashboard-widget-remove {
   .dashboard-grid {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 20px;
   }
   .dashboard-widget {
     grid-column: auto !important;
