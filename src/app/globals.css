@@ -562,3 +562,241 @@ button:not(:disabled) {
     transform: none;
   }
 }
+
+/* ============================================================
+   Glassmorphism 暗夜玻璃拟态底座 —— 严格限定在 html[data-ui="glass"]
+   绝不污染默认 :root / data-ui="soft" 下的浅色 Soft UI
+   ============================================================ */
+html[data-ui="glass"] {
+  color-scheme: dark;
+
+  /* Nocturne 基底与光学变量 */
+  --color-night-deep: #060a13;
+  --color-night: #0b1322;
+  --color-night-steel: #16233a;
+  --color-moon-steel: #33517a;
+  --color-moonlight: #7c9cc4;
+  --color-champagne: #e4b863;
+
+  --color-glass-fill: rgb(255 255 255 / 0.08);
+  --color-glass-raised: rgb(255 255 255 / 0.14);
+  --color-glass-border: rgb(255 255 255 / 0.15);
+  --color-glass-border-hover: rgb(255 255 255 / 0.30);
+  --color-glass-rim-top: rgb(255 255 255 / 0.22);
+  --color-glass-rim-bottom: rgb(2 6 16 / 0.35);
+  --color-glass-text: #ffffff;
+  --color-glass-muted: #7c9cc4;
+
+  --color-glow-steel: #33517a;
+  --color-glow-champagne: #e4b863;
+
+  /* 已验收圆角与模糊标杆 */
+  --radius-glass-card: 1.25rem;    /* 20px · 外层玻璃容器与弹窗 */
+  --radius-glass-panel: 1.5rem;    /* 24px · 大面板 */
+  --radius-glass-button: 0.9375rem;/* 15px · 内层可读子卡片 / 列表项 */
+  --radius-glass-input: 0.875rem;  /* 14px · 输入框 */
+
+  --blur-glass-strong: 40px;
+  --blur-glass-soft: 24px;
+  --blur-glass-nav: 20px;
+  --blur-glass-readable: 8px;
+
+  /* 微交互缓动与时长 */
+  --ease-glass: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-glass-fast: 300ms;
+  --duration-glass: 500ms;
+
+  /* 语义色在暗夜玻璃下的映射 */
+  --color-canvas: #0b1322;
+  --color-surface: rgba(16, 25, 43, 0.82);
+  --color-sunken: rgba(255, 255, 255, 0.07);
+  --color-ink: #f1f5f9;
+  --color-ink-soft: #94aecf;
+  --color-ink-faint: #6c87ab;
+  --color-ink-heading: #ffffff;
+  --color-line: rgba(255, 255, 255, 0.12);
+  --color-line-strong: rgba(255, 255, 255, 0.22);
+
+  --color-primary: #e4b863;
+  --color-primary-hover: #ecc67b;
+  --color-primary-soft: rgba(228, 184, 99, 0.14);
+  --color-primary-ring: rgba(228, 184, 99, 0.35);
+
+  --shadow-card:
+    0 16px 40px rgb(3 7 18 / 0.5),
+    inset 0 1px 0 var(--color-glass-rim-top),
+    inset 0 -1px 0 var(--color-glass-rim-bottom);
+  --shadow-card-hover:
+    0 24px 64px rgb(3 7 18 / 0.6),
+    inset 0 1px 0 rgb(255 255 255 / 0.32),
+    inset 0 -1px 0 var(--color-glass-rim-bottom);
+  --shadow-pop:
+    0 20px 50px rgb(3 7 18 / 0.65),
+    inset 0 1px 0 rgb(255 255 255 / 0.20);
+  --shadow-button: 0 10px 24px rgba(228, 184, 99, 0.22);
+  --shadow-button-hover: 0 16px 32px rgba(228, 184, 99, 0.32);
+
+  /* Nocturne 暗夜细滚动条 */
+  scrollbar-width: thin;
+  scrollbar-color: rgb(124 156 196 / 0.30) transparent;
+}
+
+html[data-ui="glass"] ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+html[data-ui="glass"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+html[data-ui="glass"] ::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: rgb(124 156 196 / 0.28);
+  background-clip: padding-box;
+}
+html[data-ui="glass"] ::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(228 184 99 / 0.45);
+}
+html[data-ui="glass"] ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* 深墨夜景底 + 大半径柔光斑（禁用紫粉渐变） */
+html[data-ui="glass"] body {
+  background-color: var(--color-night);
+  background-image:
+    radial-gradient(52% 42% at 10% -4%, rgba(51, 81, 122, 0.38), transparent 65%),
+    radial-gradient(44% 36% at 92% 6%, rgba(228, 184, 99, 0.14), transparent 62%),
+    radial-gradient(48% 40% at 78% 102%, rgba(51, 81, 122, 0.26), transparent 64%);
+  background-attachment: fixed;
+  color: var(--color-glass-text);
+}
+
+html[data-ui="glass"] ::selection {
+  background: rgba(228, 184, 99, 0.28);
+  color: #ffffff;
+}
+
+/* 暗夜表单控件适配 */
+html[data-ui="glass"] input,
+html[data-ui="glass"] select,
+html[data-ui="glass"] textarea {
+  color-scheme: dark;
+}
+html[data-ui="glass"] input[type="checkbox"],
+html[data-ui="glass"] input[type="radio"] {
+  accent-color: var(--color-champagne);
+}
+
+/* 玻璃面板与可读子卡片基础类 */
+html[data-ui="glass"] .glass-panel {
+  border-radius: var(--radius-glass-card);
+  background-color: var(--color-glass-fill);
+  -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(180%);
+  backdrop-filter: blur(var(--blur-glass-strong)) saturate(180%);
+  border: 1px solid var(--color-glass-border);
+  box-shadow:
+    0 16px 40px rgb(3 7 18 / 0.5),
+    inset 0 1px 0 var(--color-glass-rim-top),
+    inset 0 -1px 0 var(--color-glass-rim-bottom);
+  color: var(--color-glass-text);
+}
+
+html[data-ui="glass"] .glass-card-readable {
+  border-radius: var(--radius-glass-button);
+  background-color: rgb(255 255 255 / 0.05);
+  -webkit-backdrop-filter: blur(var(--blur-glass-readable)) saturate(120%);
+  backdrop-filter: blur(var(--blur-glass-readable)) saturate(120%);
+  border: 1px solid var(--color-glass-border);
+  color: var(--color-glass-text);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-ui="glass"] .glass-panel {
+    background-color: rgb(11 19 34 / 0.94);
+  }
+  html[data-ui="glass"] .glass-card-readable {
+    background-color: rgb(18 20 26 / 0.94);
+  }
+}
+
+/* 玻璃微交互 */
+html[data-ui="glass"] .glass-interactive,
+html[data-ui="glass"] a.glass-card-readable,
+html[data-ui="glass"] button.glass-card-readable {
+  transition:
+    border-color var(--duration-glass-fast) var(--ease-glass),
+    background-color var(--duration-glass-fast) var(--ease-glass),
+    color var(--duration-glass-fast) var(--ease-glass),
+    box-shadow var(--duration-glass-fast) var(--ease-glass),
+    transform var(--duration-glass-fast) var(--ease-glass);
+}
+html[data-ui="glass"] a.glass-card-readable:hover,
+html[data-ui="glass"] button.glass-card-readable:hover,
+html[data-ui="glass"] .glass-interactive:hover {
+  border-color: var(--color-glass-border-hover);
+}
+html[data-ui="glass"] a.glass-card-readable:active,
+html[data-ui="glass"] button.glass-card-readable:active,
+html[data-ui="glass"] .glass-interactive:active {
+  transform: scale(0.99);
+}
+html[data-ui="glass"] .glass-progress-fill {
+  transition: width var(--duration-glass) var(--ease-glass);
+}
+
+/* 全局壳子：品牌徽标 / 按钮 / 身份标签 / 弹层在暗夜玻璃下的初步适配 */
+html[data-ui="glass"] .ac-brand-mark {
+  background-color: rgb(255 255 255 / 0.12);
+  background-image: none;
+  border: 1px solid rgb(255 255 255 / 0.20);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
+  color: var(--color-champagne);
+}
+html[data-ui="glass"] .ac-brand-word {
+  background-image: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.95);
+  color: rgba(255, 255, 255, 0.95);
+}
+
+html[data-ui="glass"] .ac-btn {
+  background-color: var(--color-champagne);
+  color: var(--color-night-deep);
+}
+html[data-ui="glass"] .ac-btn:hover:not(:disabled) {
+  background-color: var(--color-primary-hover);
+}
+
+html[data-ui="glass"] .ac-btn-ghost {
+  background-color: rgb(255 255 255 / 0.06);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  color: var(--color-ink-soft);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12);
+}
+html[data-ui="glass"] .ac-btn-ghost:hover {
+  background-color: rgb(255 255 255 / 0.12);
+  border-color: rgba(228, 184, 99, 0.35);
+  color: var(--color-champagne);
+  box-shadow: 0 10px 24px rgb(3 7 18 / 0.45);
+}
+
+html[data-ui="glass"] .ac-identity-teacher {
+  color: var(--color-champagne);
+  background-color: rgba(228, 184, 99, 0.14);
+  border: 1px solid rgba(228, 184, 99, 0.32);
+}
+html[data-ui="glass"] .ac-identity-student {
+  color: rgba(255, 255, 255, 0.85);
+  background-color: rgb(255 255 255 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.15);
+}
+
+html[data-ui="glass"] [role="menu"].ac-pop-in {
+  background-color: rgba(11, 19, 34, 0.86);
+  border-color: var(--color-glass-border);
+  -webkit-backdrop-filter: blur(var(--blur-glass-soft)) saturate(180%);
+  backdrop-filter: blur(var(--blur-glass-soft)) saturate(180%);
+  box-shadow: var(--shadow-pop);
+}

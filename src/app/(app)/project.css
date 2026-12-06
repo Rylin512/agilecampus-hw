@@ -68,6 +68,13 @@
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
 }
+html[data-ui="glass"] .app-topbar {
+  background-color: rgba(6, 10, 19, 0.62);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 12px 32px rgba(3, 7, 18, 0.45);
+  backdrop-filter: blur(var(--blur-glass-nav, 20px)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-nav, 20px)) saturate(180%);
+}
 
 /* 右上角用户头像：靛蓝 → 粉的柔光圆 */
 .proj-avatar {
@@ -463,4 +470,15 @@ html[data-panel-resizing] .app-body {
   box-shadow:
     0 8px 18px -12px rgba(99, 102, 241, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+html[data-ui="glass"] .app-nav {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+html[data-ui="glass"] .app-nav .nav-active-pill {
+  background-color: rgba(228, 184, 99, 0.16);
+  border: 1px solid rgba(228, 184, 99, 0.35);
+  box-shadow:
+    0 8px 20px -10px rgba(228, 184, 99, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
