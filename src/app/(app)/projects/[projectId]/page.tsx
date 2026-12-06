@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
@@ -90,7 +89,14 @@ export default async function ProjectPage({
     )
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const attachmentCount = allProjectAttachments.length;
-  const recentAttachments = allProjectAttachments.slice(0, 4).map(({ createdAt: _c, ...rest }) => rest);
+  const recentAttachments = allProjectAttachments.slice(0, 4).map((item) => ({
+    id: item.id,
+    filename: item.filename,
+    mimeType: item.mimeType,
+    size: item.size,
+    taskId: item.taskId,
+    taskTitle: item.taskTitle,
+  }));
 
   // 任务数据库（只读总览表）的按类型筛选：URL dbf 参数 → 点选式筛选态
   const dbFilters = parseDbFilters(typeof sp.dbf === "string" ? sp.dbf : null);

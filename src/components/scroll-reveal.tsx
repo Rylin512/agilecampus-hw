@@ -40,15 +40,15 @@ export function ScrollReveal({
       typeof IntersectionObserver === "undefined" ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
-      setVisible(true);
-      return;
+      const raf = requestAnimationFrame(() => setVisible(true));
+      return () => cancelAnimationFrame(raf);
     }
 
     // 已在当前视口内或视口上方：立即浮现，防止首屏或快速定位时白屏
     const rect = el.getBoundingClientRect();
     if (rect.top < window.innerHeight * 0.96) {
-      setVisible(true);
-      return;
+      const raf = requestAnimationFrame(() => setVisible(true));
+      return () => cancelAnimationFrame(raf);
     }
 
     const observer = new IntersectionObserver(
