@@ -231,7 +231,7 @@ export function Board({
       {/* 列数随分组维度而变，故横向滚动而非固定三栏；手机上逐列吸附，滑一列停一列。
           拖拽中临时关掉吸附，否则自动滚动每走一步都会被吸回列边。 */}
       <div
-        className={`flex gap-4 overflow-x-auto pb-2 ${
+        className={`flex gap-6 overflow-x-auto pb-2 ${
           activeTask ? "max-sm:snap-none" : "max-sm:snap-x max-sm:snap-mandatory"
         }`}
       >

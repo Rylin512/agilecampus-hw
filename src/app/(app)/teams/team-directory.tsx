@@ -88,7 +88,7 @@ export function TeamDirectory({ teams }: { teams: TeamDirectoryRow[] }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* 筛选行：名称搜索 + 身份 + 创建时间排序，全部在客户端即时生效 */}
       <div className="space-y-2 rounded-xl border border-line bg-sunken p-3 text-sm">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -136,7 +136,7 @@ export function TeamDirectory({ teams }: { teams: TeamDirectoryRow[] }) {
           没有符合条件的团队。
         </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-5">
           {visible.map((t, index) => (
             <ScrollReveal
               as="li"

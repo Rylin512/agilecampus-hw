@@ -120,7 +120,7 @@ export function ProjectDirectory({ projects }: { projects: ProjectDirectoryRow[]
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* 筛选行：名称搜索 + 状态 + 创建时间排序，全部在客户端即时生效 */}
       <div className="space-y-2 rounded-xl border border-line bg-sunken p-3 text-sm">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -179,7 +179,7 @@ export function ProjectDirectory({ projects }: { projects: ProjectDirectoryRow[]
           没有符合条件的项目。
         </div>
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2">
+        <ul className="grid gap-5 sm:grid-cols-2">
           {visible.map((p, index) => {
             const pct = p.taskTotal > 0 ? (p.doneCount / p.taskTotal) * 100 : 0;
             const R = 20;
