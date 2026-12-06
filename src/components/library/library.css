@@ -160,3 +160,41 @@
     animation: none !important;
   }
 }
+
+/* ============================================================
+   Glassmorphism 资源库暗夜玻璃皮肤 —— 严格限定在 html[data-ui="glass"]
+   换皮不换骨：只覆写颜色、背景、边框与阴影，严禁改动布局与间距，不碰云文档白纸区
+   ============================================================ */
+html[data-ui="glass"] .library-toolbar,
+html[data-ui="glass"] .library-ops {
+  background: var(--color-glass-fill);
+  border: 1px solid var(--color-glass-border);
+  box-shadow: var(--shadow-card);
+  -webkit-backdrop-filter: blur(var(--blur-glass-soft)) saturate(180%);
+  backdrop-filter: blur(var(--blur-glass-soft)) saturate(180%);
+}
+
+html[data-ui="glass"] .library-row {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  box-shadow: none;
+}
+html[data-ui="glass"] .library-row:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+html[data-ui="glass"] .library-row-folder {
+  background: rgba(228, 184, 99, 0.07) !important;
+  border: 1px solid rgba(228, 184, 99, 0.18) !important;
+}
+
+html[data-ui="glass"] .library-row [class*="pointer-events-auto"] :is(a, button) {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--color-ink-soft);
+}
+html[data-ui="glass"] .library-row [class*="pointer-events-auto"] :is(a, button):hover {
+  background: rgba(228, 184, 99, 0.16);
+  border-color: rgba(228, 184, 99, 0.35);
+  color: var(--color-champagne);
+}

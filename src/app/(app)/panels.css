@@ -800,3 +800,71 @@
     transform: none;
   }
 }
+
+/* ============================================================
+   Glassmorphism 助手抽屉与消息面板皮肤 —— 严格限定在 html[data-ui="glass"]
+   换皮不换骨：只覆写颜色、背景、边框、阴影与模糊，严禁改动尺寸与间距
+   ============================================================ */
+html[data-ui="glass"] .assistant-panel,
+html[data-ui="glass"] .messages-shell-page {
+  background: rgba(11, 19, 34, 0.84);
+  border: 1px solid var(--color-glass-border);
+  box-shadow: var(--shadow-pop);
+  -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(180%);
+  backdrop-filter: blur(var(--blur-glass-strong)) saturate(180%);
+}
+
+html[data-ui="glass"] .assistant-panel > :not([role="separator"]),
+html[data-ui="glass"] .messages-shell {
+  background: transparent;
+}
+
+html[data-ui="glass"] .assistant-conversations-toggle,
+html[data-ui="glass"] .assistant-conversation-list,
+html[data-ui="glass"] .assistant-board-toggle,
+html[data-ui="glass"] .assistant-board-panel,
+html[data-ui="glass"] .agent-bubble-assistant,
+html[data-ui="glass"] .agent-composer,
+html[data-ui="glass"] .agent-empty,
+html[data-ui="glass"] .message-thread,
+html[data-ui="glass"] .message-composer,
+html[data-ui="glass"] .message-subpanel {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+html[data-ui="glass"] .assistant-conversations-toggle:hover,
+html[data-ui="glass"] .assistant-board-toggle:hover,
+html[data-ui="glass"] .assistant-conversation-row:hover,
+html[data-ui="glass"] .message-row:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+/* 用户发送气泡：去紫蓝渐变，改香槟微透玻璃 */
+html[data-ui="glass"] .agent-bubble-user {
+  background: rgba(228, 184, 99, 0.18);
+  border: 1px solid rgba(228, 184, 99, 0.38);
+  color: #ffffff;
+}
+html[data-ui="glass"] .agent-bubble-hint {
+  background: rgba(228, 184, 99, 0.14);
+  border: 1px solid rgba(228, 184, 99, 0.32);
+  color: var(--color-champagne);
+}
+
+/* 抽屉与消息页输入框 */
+html[data-ui="glass"] .assistant-panel :is(input[type="text"], input[type="search"], textarea, select),
+html[data-ui="glass"] .messages-page :is(input[type="text"], input[type="search"], textarea, select),
+html[data-ui="glass"] .agent-composer-input {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--color-ink);
+}
+html[data-ui="glass"] .assistant-panel :is(input[type="text"], input[type="search"], textarea, select):focus,
+html[data-ui="glass"] .messages-page :is(input[type="text"], input[type="search"], textarea, select):focus,
+html[data-ui="glass"] .agent-composer-input:focus {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(228, 184, 99, 0.55);
+  box-shadow: 0 0 0 3px rgba(228, 184, 99, 0.16);
+}
