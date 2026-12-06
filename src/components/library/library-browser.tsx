@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ScrollReveal } from "@/components/scroll-reveal";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { EditDocumentButton } from "@/components/documents/edit-document-button";
@@ -792,7 +793,7 @@ export function LibraryBrowser({
         )}
       </div>
 
-      <section className="library-ops ac-card overflow-hidden p-0">
+      <ScrollReveal as="section" className="library-ops ac-card overflow-hidden p-0">
         <div className="flex items-center justify-between px-4 py-2.5">
           <h2 className="text-sm font-semibold text-ink">操作日志</h2>
           <span className="text-xs text-ink-faint">{operations.length} 条</span>
@@ -815,7 +816,7 @@ export function LibraryBrowser({
             )}
           </ul>
         </div>
-      </section>
+      </ScrollReveal>
 
       {previewId && (
         <LibraryPreviewDialog

@@ -12,6 +12,7 @@ import {
 } from "@/lib/team-filter";
 import { DissolveTeamForm } from "./dissolve-team-form";
 import { ExitTeamForm } from "./exit-team-form";
+import { ScrollReveal } from "@/components/scroll-reveal";
 
 export interface TeamDirectoryRow {
   id: string;
@@ -136,8 +137,14 @@ export function TeamDirectory({ teams }: { teams: TeamDirectoryRow[] }) {
         </div>
       ) : (
         <ul className="space-y-3">
-          {visible.map((t) => (
-            <li key={t.id} className="ac-card p-4">
+          {visible.map((t, index) => (
+            <ScrollReveal
+              as="li"
+              key={t.id}
+              disabled={index < 2}
+              delay={Math.min((index % 6) * 40, 240)}
+              className="ac-card p-4"
+            >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -177,7 +184,7 @@ export function TeamDirectory({ teams }: { teams: TeamDirectoryRow[] }) {
               ) : (
                 <ExitTeamForm teamId={t.id} teamName={t.name} />
               )}
-            </li>
+            </ScrollReveal>
           ))}
         </ul>
       )}

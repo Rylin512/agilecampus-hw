@@ -8,6 +8,7 @@ import {
   type ProjectSortOrder,
   type ProjectStatusFilter,
 } from "@/lib/project-filter";
+import { ScrollReveal } from "@/components/scroll-reveal";
 
 export interface ProjectDirectoryRow {
   id: string;
@@ -179,7 +180,7 @@ export function ProjectDirectory({ projects }: { projects: ProjectDirectoryRow[]
         </div>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
-          {visible.map((p) => {
+          {visible.map((p, index) => {
             const pct = p.taskTotal > 0 ? (p.doneCount / p.taskTotal) * 100 : 0;
             const R = 20;
             const C = 2 * Math.PI * R;
@@ -187,7 +188,12 @@ export function ProjectDirectory({ projects }: { projects: ProjectDirectoryRow[]
             // 保留一位小数显示，整数时去掉多余的 .0
             const pctText = (Math.round(pct * 10) / 10).toFixed(1).replace(/\.0$/, "");
             return (
-              <li key={p.id}>
+              <ScrollReveal
+                as="li"
+                key={p.id}
+                disabled={index < 2}
+                delay={Math.min((index % 6) * 40, 240)}
+              >
                 <Link
                   href={`/projects/${p.id}`}
                   className="project-card project-card-grid ac-card ac-card-link group relative block p-4"
@@ -237,7 +243,7 @@ export function ProjectDirectory({ projects }: { projects: ProjectDirectoryRow[]
                     </div>
                   </div>
                 </Link>
-              </li>
+              </ScrollReveal>
             );
           })}
         </ul>

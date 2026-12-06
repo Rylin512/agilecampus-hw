@@ -15,7 +15,7 @@ function RateBar({ value, label }: { value: number | null; label: string }) {
   return (
     <span className="inline-flex items-center gap-1.5" title={`${label} ${pct}%`}>
       <span className="h-1.5 w-14 overflow-hidden rounded-full bg-sunken">
-        <span className="block h-full rounded-full bg-primary/70" style={{ width: `${pct}%` }} />
+        <span className="ac-progress-fill block h-full rounded-full bg-primary/70" style={{ width: `${pct}%` }} />
       </span>
       <span className="tabular-nums text-ink-soft">{pct}%</span>
     </span>

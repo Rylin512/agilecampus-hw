@@ -229,10 +229,10 @@ html[data-ui="glass"] .app-topbar {
 }
 .ac-pop-in {
   transform-origin: top right;
-  animation: ac-pop-in 0.3s var(--soft-ease) both;
+  animation: ac-pop-in 0.3s var(--ease-glass, var(--soft-ease)) both;
 }
 .ac-modal-in {
-  animation: ac-modal-in 0.35s var(--soft-ease) both;
+  animation: ac-modal-in 0.35s var(--ease-glass, var(--soft-ease)) both;
 }
 .ac-backdrop-in {
   animation: ac-backdrop-in 0.3s ease both;
@@ -347,6 +347,9 @@ html[data-panel-resizing] .app-body {
 .assistant-panel {
   will-change: transform, translate;
   backface-visibility: hidden;
+  transition:
+    transform 0.35s var(--ease-glass, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity 0.3s var(--ease-glass, cubic-bezier(0.16, 1, 0.3, 1));
 }
 @media (prefers-reduced-motion: reduce) {
   .assistant-panel,
@@ -417,6 +420,17 @@ html[data-panel-resizing] .app-body {
   gap: 8px;
   margin-left: auto;
 }
+.proj-nav-link {
+  transition:
+    border-color var(--duration-glass-fast, 300ms) var(--ease-glass, var(--soft-ease)),
+    background-color var(--duration-glass-fast, 300ms) var(--ease-glass, var(--soft-ease)),
+    color var(--duration-glass-fast, 300ms) var(--ease-glass, var(--soft-ease)),
+    box-shadow var(--duration-glass-fast, 300ms) var(--ease-glass, var(--soft-ease)),
+    transform var(--duration-glass-fast, 300ms) var(--ease-glass, var(--soft-ease));
+}
+.proj-nav-link:active {
+  transform: scale(0.99);
+}
 .proj-nav-link.is-active {
   background-color: var(--color-primary-soft);
   color: var(--color-primary);
@@ -430,9 +444,13 @@ html[data-panel-resizing] .app-body {
 /* —— 项目卡：移除旧版星光/抖动，改为柔和风的上浮 + 靛蓝柔光 —— */
 .project-card {
   transition:
-    transform 0.5s var(--soft-ease),
-    box-shadow 0.5s var(--soft-ease),
-    background-color 0.3s ease;
+    transform 0.5s var(--ease-glass, var(--soft-ease)),
+    box-shadow 0.5s var(--ease-glass, var(--soft-ease)),
+    border-color 0.3s var(--ease-glass, var(--soft-ease)),
+    background-color 0.3s var(--ease-glass, var(--soft-ease));
+}
+.project-card:active {
+  transform: scale(0.99);
 }
 /* 两个类一起写：globals 里的 `a.ac-card:hover` 比单个类多一个元素选择器，
    单写 `.project-card-grid:hover` 的优先级赢不了它，上浮距离会被压回 4px。 */
