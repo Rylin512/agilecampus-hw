@@ -1,11 +1,20 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
 // 柔和界面风：全站唯一字体 Inter（中文回落到系统黑体）
 const inter = Inter({
   variable: "--font-inter",
   subsets: ["latin"],
+});
+
+// Glassmorphism 暗夜玻璃展示衬线：仅在 html[data-ui="glass"] 下用于品牌字、徽标与 KPI 数字
+const fraunces = localFont({
+  src: "./fonts/FrauncesVariable-latin.woff2",
+  variable: "--font-nocturne",
+  weight: "100 900",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -25,7 +34,7 @@ export default function RootLayout({
       lang="zh-CN"
       data-ui="soft"
       suppressHydrationWarning
-      className={`${inter.variable} h-full antialiased`}
+      className={`${inter.variable} ${fraunces.variable} h-full antialiased`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: UI_THEME_INIT_SCRIPT }} />

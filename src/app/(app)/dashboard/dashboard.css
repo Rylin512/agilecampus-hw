@@ -2114,3 +2114,108 @@ body.dashboard-dragging .dashboard-widget {
 body.dashboard-dragging {
   overflow-anchor: none;
 }
+
+/* ============================================================
+   Glassmorphism 工作台暗夜玻璃皮肤 —— 严格限定在 html[data-ui="glass"]
+   换皮不换骨：只覆写颜色、背景、边框、阴影与模糊，严禁改动网格、宽高与间距
+   ============================================================ */
+html[data-ui="glass"] .dashboard-widget {
+  box-shadow: var(--shadow-card);
+}
+html[data-ui="glass"] .dashboard-widget-inner {
+  background-color: var(--color-glass-fill);
+  border: 1px solid var(--color-glass-border);
+  -webkit-backdrop-filter: blur(var(--blur-glass-strong)) saturate(180%);
+  backdrop-filter: blur(var(--blur-glass-strong)) saturate(180%);
+}
+
+/* 内层任务卡、瓦片与子项：中性微透玻璃底（低模糊保可读性，禁用深蓝/深黑实底） */
+html[data-ui="glass"] .dw-tile,
+html[data-ui="glass"] .dw-link,
+html[data-ui="glass"] .dw-lib-tile,
+html[data-ui="glass"] .dashboard-widget-content .bg-sunken,
+html[data-ui="glass"] .dashboard-widget-content .bg-surface {
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+html[data-ui="glass"] .dw-tile:hover,
+html[data-ui="glass"] .dw-link:hover,
+html[data-ui="glass"] .dw-lib-tile:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.20);
+}
+
+/* 工作台统计数字：高对比度纯白 + Nocturne 展示衬线，去暗色油墨渐变 */
+html[data-ui="glass"] .dw-stat-value,
+html[data-ui="glass"] .dw-tile-value,
+html[data-ui="glass"] .dw-clock-time,
+html[data-ui="glass"] .dw-countdown-value,
+html[data-ui="glass"] .dw-focus-time {
+  font-family: var(--font-nocturne), Georgia, "Times New Roman", serif;
+  background-image: none;
+  -webkit-text-fill-color: currentColor;
+}
+
+/* 消灭白/淡粉实底逾期卡与待审批警示卡：恢复通透暗夜毛玻璃底，仅用克制珊瑚红文字与左侧细光条提示 */
+html[data-ui="glass"] .dashboard-shell,
+html[data-ui="glass"] .rail-shell {
+  --dw-overdue-ink: #fda4af;
+  --dw-overdue-soft: rgba(255, 255, 255, 0.06);
+  --dw-overdue-line: rgba(244, 63, 94, 0.36);
+}
+html[data-ui="glass"] .dw-stat.is-alert {
+  background-color: transparent;
+  box-shadow: inset 3px 0 0 rgba(244, 63, 94, 0.75);
+}
+html[data-ui="glass"] .dashboard-widget-alert {
+  box-shadow: var(--shadow-card);
+}
+html[data-ui="glass"] .dashboard-widget-alert .dashboard-widget-inner {
+  background-color: var(--color-glass-fill);
+  border-color: rgba(244, 63, 94, 0.35);
+  box-shadow: inset 3px 0 0 rgba(244, 63, 94, 0.72);
+}
+html[data-ui="glass"] .workbench-card.is-overdue,
+html[data-ui="glass"] .workbench-card.is-overdue.proj-ghost {
+  background-color: rgba(255, 255, 255, 0.06);
+  border-color: rgba(244, 63, 94, 0.35);
+  box-shadow: inset 3px 0 0 rgba(244, 63, 94, 0.72);
+}
+html[data-ui="glass"] .schedule-day-modal {
+  background-color: rgba(11, 19, 34, 0.94);
+  border: 1px solid var(--color-glass-border);
+}
+
+/* 日程表工具胶囊与日历清爽微透条 */
+html[data-ui="glass"] .dw-schedule-toggle {
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--color-ink-soft);
+}
+html[data-ui="glass"] .dw-schedule-toggle[aria-pressed="true"] {
+  border-color: rgba(228, 184, 99, 0.38);
+  background: rgba(228, 184, 99, 0.16);
+  color: var(--color-champagne);
+}
+html[data-ui="glass"] .dw-cal-bar {
+  background-color: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+html[data-ui="glass"] .dw-cal-bar:hover {
+  background-color: rgba(228, 184, 99, 0.18);
+  border-color: rgba(228, 184, 99, 0.38);
+}
+
+/* 最新记录与列表链接：默认去下划线，仅 hover 显示 */
+html[data-ui="glass"] .dashboard-widget-content a {
+  text-decoration: none;
+}
+html[data-ui="glass"] .dashboard-widget-content a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 拖拽浮影改暗夜香槟光晕 */
+html[data-ui="glass"] .dashboard-widget-drag-overlay {
+  box-shadow: 0 24px 48px -18px rgba(3, 7, 18, 0.72), 0 0 0 1px rgba(228, 184, 99, 0.35);
+}
