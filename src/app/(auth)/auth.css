@@ -1,20 +1,28 @@
 /* ============================================================
-   登录 / 注册 · 柔和界面风
-   雾灰画布 + 低饱和粉紫柔光 + 白色大圆角卡片 + 靛蓝主行动
+   登录门面页 · 柔和界面风（Soft UI）
+   两层架构：雾灰画布 + 巨型弱化英文底纹 / 无边框粒子 + 居中品牌入口
+   弹窗：白色大圆角卡片 + 登录 / 注册标签 + 靛蓝主行动
    （设计规范见 docs/soft-ui-style.md）
    ============================================================ */
 
 .auth {
+  --mx: 0;
+  --my: 0;
+  --gate-ease: cubic-bezier(0.16, 1, 0.3, 1);
+
   position: fixed;
   inset: 0;
-  overflow: auto;
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  color-scheme: light;
   color: var(--color-ink);
   background-color: var(--color-canvas);
   background-image:
-    radial-gradient(46% 40% at 4% -4%, rgba(99, 102, 241, 0.14), transparent 62%),
-    radial-gradient(40% 34% at 98% 2%, rgba(236, 72, 153, 0.09), transparent 62%),
-    radial-gradient(42% 36% at 82% 104%, rgba(16, 185, 129, 0.08), transparent 62%);
-  background-attachment: fixed;
+    radial-gradient(56% 48% at 50% 48%, rgba(255, 255, 255, 0.78), transparent 72%),
+    radial-gradient(48% 42% at 6% -4%, rgba(99, 102, 241, 0.13), transparent 64%),
+    radial-gradient(44% 38% at 96% 96%, rgba(236, 72, 153, 0.08), transparent 64%),
+    radial-gradient(46% 40% at 86% 104%, rgba(139, 92, 246, 0.09), transparent 66%);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -22,206 +30,533 @@
 .auth * {
   box-sizing: border-box;
 }
-
-/* 旧的深空粒子 / 海报 / 压暗层：柔和风里全部退场 */
-.auth .morph,
-.auth .bg,
-.auth .shade {
-  display: none;
+.auth ::selection {
+  background: rgba(99, 102, 241, 0.18);
+  color: #111827;
 }
 
-/* 环境柔光：一层很慢的粉紫靛流动光带 */
-.auth .aurora {
-  position: fixed;
-  inset: -24%;
+/* ============ 背景层：多色漫射柔光 + 巨型弱化英文底纹 ============ */
+.auth .gate-glow {
+  position: absolute;
   z-index: 0;
+  border-radius: 999px;
+  filter: blur(110px);
   pointer-events: none;
-  filter: blur(90px);
-  opacity: 0.55;
-  background:
-    radial-gradient(38% 48% at 22% 32%, rgba(99, 102, 241, 0.26), transparent 70%),
-    radial-gradient(34% 44% at 78% 22%, rgba(236, 72, 153, 0.16), transparent 72%),
-    radial-gradient(36% 42% at 68% 86%, rgba(16, 185, 129, 0.12), transparent 72%);
-  animation: auth-aurora 26s ease-in-out infinite alternate;
+  animation: gate-glow-drift 34s ease-in-out infinite alternate;
   will-change: transform;
 }
-@keyframes auth-aurora {
-  from {
-    transform: translate3d(-2%, -1%, 0) scale(1);
-  }
-  to {
-    transform: translate3d(2%, 2%, 0) scale(1.06);
-  }
+.auth .gate-glow-tl {
+  width: 48vw;
+  height: 48vw;
+  left: -16vw;
+  top: -18vw;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.16), transparent 70%);
 }
-
-/* 柔光圆斑 */
-.auth .blob {
-  position: fixed;
-  z-index: 0;
-  border-radius: 999px;
-  filter: blur(80px);
-  pointer-events: none;
-  opacity: 0.6;
-  animation: auth-drift 32s ease-in-out infinite alternate;
-}
-.auth .blob.b1 {
-  width: 38vw;
-  height: 38vw;
-  left: -14vw;
-  top: -16vw;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.2), transparent 70%);
-}
-.auth .blob.b2 {
-  width: 32vw;
-  height: 32vw;
-  right: -10vw;
-  top: 28vh;
-  background: radial-gradient(circle, rgba(236, 72, 153, 0.12), transparent 72%);
-  animation-delay: -12s;
-}
-.auth .blob.b3 {
-  width: 28vw;
-  height: 28vw;
-  left: 22vw;
+.auth .gate-glow-br {
+  width: 46vw;
+  height: 46vw;
+  right: -14vw;
   bottom: -18vw;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.1), transparent 70%);
-  animation-delay: -22s;
+  background: radial-gradient(
+    circle,
+    rgba(236, 72, 153, 0.1) 0%,
+    rgba(139, 92, 246, 0.09) 46%,
+    transparent 74%
+  );
+  animation-delay: -14s;
 }
-@keyframes auth-drift {
+@keyframes gate-glow-drift {
   from {
-    transform: translate(0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
-    transform: translate(4vw, 3vh) scale(1.1);
+    transform: translate3d(3vw, 2.5vh, 0) scale(1.08);
   }
 }
 
-/* —— 左上品牌 —— */
-.auth .brand {
-  position: fixed;
-  top: 32px;
-  left: 40px;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.auth .gate-word {
+  position: absolute;
+  z-index: 0;
+  font-family: var(--font-sans);
+  font-size: clamp(150px, 24vw, 420px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  will-change: transform;
 }
-.auth .brand .mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
+.auth .gate-word-inner {
+  display: inline-block;
+  padding-bottom: 0.16em;
+  background-image: linear-gradient(
+    135deg,
+    rgba(99, 102, 241, 0.08) 0%,
+    rgba(129, 140, 248, 0.07) 52%,
+    rgba(139, 92, 246, 0.06) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: gate-word-in 1.3s var(--gate-ease) both;
+}
+.auth .gate-word-agile {
+  top: 1vh;
+  left: -1.6vw;
+  transform: translate3d(calc(var(--mx, 0) * -11px), calc(var(--my, 0) * -8px), 0);
+}
+.auth .gate-word-campus {
+  right: -2.4vw;
+  bottom: -0.22em;
+  transform: translate3d(calc(var(--mx, 0) * -9px), calc(var(--my, 0) * -7px), 0);
+}
+.auth .gate-word-campus .gate-word-inner {
+  animation-delay: 0.14s;
+}
+@keyframes gate-word-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ============ 左上角品牌锚点 ============ */
+.auth .gate-brand {
+  position: fixed;
+  top: 28px;
+  left: 32px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: gate-fade 0.9s var(--gate-ease) both;
+  transition: opacity 0.4s var(--soft-ease);
+}
+.auth[data-modal="open"] .gate-brand {
+  opacity: 0.45;
+}
+.auth .gate-brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 14px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #818cf8, #6366f1 55%, #ec4899);
-  box-shadow: 0 10px 22px -10px rgba(99, 102, 241, 0.65);
-  color: #fff;
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 16px;
   font-weight: 700;
-  font-size: 15px;
+  line-height: 1;
 }
-.auth .brand .name {
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  color: var(--color-ink-faint);
-}
-.auth .brand .name b {
-  color: var(--color-ink);
+.auth .gate-brand-word {
+  font-family: var(--font-display);
+  font-size: 19px;
   font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  padding-bottom: 1px;
 }
 
-/* —— 主体：左右分栏 —— */
-.auth .wrap {
+/* ============ 前景层：无边框粒子 ============ */
+.auth .morph {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  animation: gate-fade 1.6s ease both;
+}
+@keyframes gate-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ============ 前景层：居中品牌与入口 ============ */
+.auth .gate {
   position: relative;
   z-index: 2;
-  min-height: 100%;
-  max-width: 1200px;
-  margin-inline: auto;
-  display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6vw;
-  padding: 110px 7vw 64px;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  pointer-events: none;
+  transition:
+    opacity 0.45s var(--soft-ease),
+    transform 0.45s var(--soft-ease);
+}
+.auth .gate > * {
+  pointer-events: auto;
+}
+.auth[data-modal="open"] .gate {
+  opacity: 0.55;
+  transform: scale(0.98);
 }
 
-/* —— 左栏 hero —— */
-.auth .kicker {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--color-primary);
-  margin: 0 0 20px;
-}
-.auth .title {
-  margin: 0;
-  font-size: clamp(44px, 5.6vw, 66px);
-  line-height: 1.1;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--color-ink-heading);
-}
-.auth .title-text {
-  background: none;
-  -webkit-text-fill-color: currentColor;
-  color: inherit;
-  filter: none;
-  animation: none;
-}
-/* 旧版的金属扫光 / 流星 / 四角星：柔和风里收掉 */
-.auth .title-text::after,
-.auth .hero-comet,
-.auth .spark {
-  display: none;
-}
-.auth .ename {
-  margin: 14px 0 0;
-  font-size: clamp(18px, 2vw, 24px);
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  color: var(--color-ink-faint);
-}
-.auth .divider {
-  width: 56px;
-  height: 4px;
-  margin: 28px 0;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #6366f1, #ec4899);
-  box-shadow: 0 6px 16px -6px rgba(99, 102, 241, 0.6);
-}
-.auth .slogan {
-  font-size: 16px;
-  color: var(--color-ink-soft);
-  margin: 0;
-}
-.auth .slogan-cn {
-  margin: 10px 0 0;
-  font-size: 14px;
-  color: var(--color-ink-faint);
-}
-
-/* —— 右栏卡片 —— */
-.auth .card {
+.auth .gate-hero {
   position: relative;
-  padding: 40px 38px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+/* 无痕护眼晕：柔和淡化穿过文字背后的粒子连线，无硬边界 */
+.auth .gate-halo {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  transform: translate(-50%, -50%);
+  width: min(760px, 94vw);
+  height: 320px;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 68% 60% at 50% 50%,
+    rgba(248, 250, 252, 0.9) 0%,
+    rgba(241, 245, 249, 0.58) 44%,
+    rgba(241, 245, 249, 0) 76%
+  );
+}
+
+.auth .gate-title {
+  margin: 0;
+  font-size: clamp(4.2rem, 7.2vw, 5.6rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: 0.07em;
+  /* 中文字距收尾：抵消最后一字后多出的字距，保证视觉居中 */
+  margin-right: -0.07em;
+  background-image: linear-gradient(135deg, #0f172a 0%, #1e293b 48%, #4338ca 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: #0f172a;
+}
+.auth .gate-slogan {
+  margin: 22px 0 0;
+  font-size: clamp(1.15rem, 1.55vw, 1.25rem);
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  color: var(--color-ink-soft);
+}
+.auth .gate-slogan-cn {
+  margin: 10px 0 0;
+  font-size: clamp(0.98rem, 1.2vw, 1.05rem);
+  letter-spacing: 0.04em;
+  color: var(--color-ink-faint);
+}
+
+/* 主入口按钮：靛蓝至紫蓝微渐变 Soft Button */
+.auth .gate-cta {
+  margin-top: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 34px;
+  border: 0;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #6366f1 0%, #5b5cf0 52%, #7666f5 100%);
+  color: #fff;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  box-shadow:
+    0 12px 28px -4px rgba(99, 102, 241, 0.32),
+    0 4px 12px rgba(99, 102, 241, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition:
+    transform 0.32s var(--gate-ease),
+    filter 0.3s ease,
+    box-shadow 0.32s var(--gate-ease);
+}
+.auth .gate-cta svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.32s var(--gate-ease);
+}
+.auth .gate-cta:hover {
+  filter: brightness(1.04);
+  transform: translateY(-3px);
+  box-shadow:
+    0 20px 36px -6px rgba(99, 102, 241, 0.42),
+    0 8px 18px rgba(118, 102, 245, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+.auth .gate-cta:hover svg {
+  transform: translateX(4px);
+}
+.auth .gate-cta:active {
+  transform: translateY(0) scale(0.97);
+  box-shadow: inset 0 4px 10px rgba(67, 56, 202, 0.28);
+}
+.auth .gate-cta:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 4px rgba(99, 102, 241, 0.25),
+    0 12px 28px -4px rgba(99, 102, 241, 0.32);
+}
+
+/* 底部极细特性行 */
+.auth .gate-features {
+  position: absolute;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  max-width: calc(100vw - 32px);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  color: rgba(100, 116, 139, 0.72);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: gate-features-in 0.9s var(--gate-ease) 0.5s both;
+  transition: opacity 0.4s var(--soft-ease);
+}
+.auth .gate-features .gate-dot {
+  opacity: 0.55;
+}
+.auth[data-modal="open"] .gate-features {
+  opacity: 0.35;
+}
+
+/* 阶梯入场动效（主标题 → 副标题 → 主按钮 → 底部特性行） */
+@keyframes gate-title-in {
+  from {
+    opacity: 0;
+    letter-spacing: 0.13em;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    letter-spacing: 0.07em;
+    transform: none;
+  }
+}
+@keyframes gate-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes gate-features-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+.auth .gate-title {
+  animation: gate-title-in 0.95s var(--gate-ease) 0.08s both;
+}
+.auth .gate-slogan,
+.auth .gate-slogan-cn,
+.auth .gate-cta {
+  animation: gate-rise 0.85s var(--gate-ease) both;
+}
+.auth .gate-slogan {
+  animation-delay: 0.2s;
+}
+.auth .gate-slogan-cn {
+  animation-delay: 0.28s;
+}
+.auth .gate-cta {
+  animation-delay: 0.38s;
+}
+
+/* ============ 登录 / 注册弹窗 ============ */
+.auth .gate-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  visibility: hidden;
+  transition: visibility 0s linear 0.45s;
+}
+.auth .gate-modal[data-open="true"] {
+  visibility: visible;
+  transition-delay: 0s;
+}
+.auth .gate-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(241, 245, 249, 0.42);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+  backdrop-filter: blur(10px) saturate(115%);
+  opacity: 0;
+  transition: opacity 0.45s var(--soft-ease);
+}
+.auth .gate-modal[data-open="true"] .gate-backdrop {
+  opacity: 1;
+}
+
+.auth .gate-card {
+  position: relative;
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 24px 32px 32px;
   border-radius: 24px;
   background: var(--color-surface);
-  border: 0;
   box-shadow:
-    0 32px 70px -34px rgba(51, 65, 85, 0.32),
-    0 16px 36px rgba(99, 102, 241, 0.1);
-  animation: auth-rise 0.6s var(--soft-ease) both;
+    0 32px 70px -30px rgba(51, 65, 85, 0.35),
+    0 16px 40px rgba(99, 102, 241, 0.12);
+  opacity: 0;
+  transform: translateY(14px) scale(0.94);
+  transition:
+    opacity 0.4s var(--soft-ease),
+    transform 0.45s var(--soft-ease);
 }
-.auth .card::before {
-  display: none;
+.auth .gate-modal[data-open="true"] .gate-card {
+  opacity: 1;
+  transform: none;
 }
-.auth .card h2 {
+
+/* 卡片头：标签 + 关闭 */
+.auth .gate-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 26px;
+}
+.auth .gate-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 196px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--color-canvas);
+}
+.auth .gate-tab-ind {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: 0 6px 14px rgba(99, 102, 241, 0.14);
+  transition: transform 0.4s var(--soft-ease);
+}
+.auth .gate-tab-ind[data-tab="register"] {
+  transform: translateX(100%);
+}
+.auth .gate-tab {
+  position: relative;
+  z-index: 1;
+  padding: 9px 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--color-ink-faint);
+  cursor: pointer;
+  transition: color 0.3s ease;
+}
+.auth .gate-tab:hover {
+  color: var(--color-ink-soft);
+}
+.auth .gate-tab[aria-selected="true"] {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.auth .gate-tab:focus-visible,
+.auth .gate-close:focus-visible,
+.auth .switch button:focus-visible,
+.auth .eye:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.3);
+}
+.auth .gate-close {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-ink-faint);
+  cursor: pointer;
+  transition:
+    color 0.3s ease,
+    background-color 0.3s ease,
+    transform 0.4s var(--soft-ease);
+}
+.auth .gate-close svg {
+  width: 18px;
+  height: 18px;
+}
+.auth .gate-close:hover {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  transform: rotate(90deg);
+}
+
+/* 标签切换时面板淡入 */
+.auth .gate-panel {
+  animation: gate-panel-in 0.35s var(--soft-ease) both;
+}
+@keyframes gate-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.auth .panel h2 {
   margin: 0 0 6px;
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--color-ink-heading);
 }
 .auth .card-sub {
-  margin: 0 0 26px;
+  margin: 0 0 24px;
   font-size: 14px;
   color: var(--color-ink-faint);
 }
@@ -301,7 +636,9 @@
   border-radius: 999px;
   color: var(--color-ink-faint);
   cursor: pointer;
-  transition: color 0.3s ease, background-color 0.3s ease;
+  transition:
+    color 0.3s ease,
+    background-color 0.3s ease;
 }
 .auth .eye:hover {
   color: var(--color-primary);
@@ -383,107 +720,89 @@
 
 /* 底部切换 */
 .auth .switch {
-  margin: 24px 0 0;
+  margin: 22px 0 0;
   text-align: center;
   font-size: 14px;
   color: var(--color-ink-soft);
 }
-.auth .switch a {
-  color: var(--color-primary);
+.auth .switch button {
+  margin-left: 2px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
   font-weight: 500;
-  text-decoration: none;
+  color: var(--color-primary);
+  cursor: pointer;
   transition: color 0.3s ease;
 }
-.auth .switch a:hover {
+.auth .switch button:hover {
   color: var(--color-primary-hover);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-/* 入场 */
-@keyframes auth-rise {
-  from {
-    opacity: 0;
-    transform: translateY(24px);
+/* 响应式 */
+@media (max-width: 640px) {
+  .auth .gate-brand {
+    top: 20px;
+    left: 20px;
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  .auth .gate-word {
+    font-size: 38vw;
   }
-}
-@keyframes auth-rise-left {
-  from {
-    opacity: 0;
-    transform: translateX(-28px);
+  .auth .gate-word-agile {
+    top: 6vh;
   }
-  to {
-    opacity: 1;
-    transform: translateX(0);
+  .auth .gate-word-campus {
+    bottom: 4vh;
   }
-}
-.auth .kicker,
-.auth .title,
-.auth .ename,
-.auth .slogan,
-.auth .slogan-cn {
-  animation: auth-rise-left 0.6s var(--soft-ease) both;
-}
-.auth .kicker {
-  animation-delay: 0.05s;
-}
-.auth .title {
-  animation-delay: 0.12s;
-}
-.auth .ename {
-  animation-delay: 0.19s;
-}
-.auth .slogan {
-  animation-delay: 0.26s;
-}
-.auth .slogan-cn {
-  animation-delay: 0.33s;
-}
-
-/* 响应式：小屏上下堆叠 */
-@media (max-width: 900px) {
-  .auth .wrap {
-    grid-template-columns: 1fr;
-    gap: 40px;
-    align-content: start;
-    padding: 104px 24px 48px;
+  .auth .gate-features {
+    bottom: 18px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
   }
-  .auth .title {
-    font-size: 40px;
+  .auth .gate-card {
+    padding: 20px 22px 26px;
   }
-  .auth .card {
-    max-width: 480px;
-    width: 100%;
-    padding: 30px 24px;
-  }
-  .auth .brand {
-    left: 24px;
-    top: 22px;
+  .auth .gate-tabs {
+    width: 172px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auth .aurora,
-  .auth .blob,
-  .auth .kicker,
-  .auth .title,
-  .auth .ename,
-  .auth .slogan,
-  .auth .slogan-cn,
-  .auth .card {
+  .auth .gate-glow,
+  .auth .gate-word-inner,
+  .auth .gate-brand,
+  .auth .morph,
+  .auth .gate-title,
+  .auth .gate-slogan,
+  .auth .gate-slogan-cn,
+  .auth .gate-cta,
+  .auth .gate-features,
+  .auth .gate-panel {
     animation: none !important;
   }
-  .auth .submit:hover:not(:disabled) {
+  .auth .gate-word {
+    transform: none !important;
+  }
+  .auth .gate,
+  .auth .gate-card,
+  .auth .gate-backdrop,
+  .auth .gate-tab-ind {
+    transition-duration: 0.01ms !important;
+  }
+  .auth .gate-cta:hover,
+  .auth .gate-cta:hover svg,
+  .auth .submit:hover:not(:disabled),
+  .auth .gate-close:hover {
     transform: none;
   }
 }
 
 /* ============================================================
-   登录 / 注册页 · 完全锁定为原版白色 Soft UI（免疫 html[data-ui="glass"]）
+   登录 / 注册页 · 完全锁定为浅色 Soft UI（免疫 html[data-ui="glass"]）
    无论 localStorage 存 soft 还是 glass，此处变量与控件均还原为浅色 Soft UI
    ============================================================ */
 html[data-ui="glass"] .auth {
@@ -508,12 +827,14 @@ html[data-ui="glass"] .auth {
   --color-high: #ef4444;
   --color-high-soft: #fee2e2;
   --color-danger: #ef4444;
+  --color-done: #10b981;
 
   --shadow-card: 0 12px 32px rgba(148, 163, 184, 0.25);
   --shadow-card-hover: 0 24px 48px rgba(99, 102, 241, 0.2);
   --shadow-pop: 0 20px 48px rgba(100, 116, 139, 0.22), 0 8px 18px rgba(99, 102, 241, 0.08);
   --shadow-button: 0 10px 24px rgba(99, 102, 241, 0.25);
   --shadow-button-hover: 0 18px 32px rgba(99, 102, 241, 0.35);
+  --soft-ease: cubic-bezier(0.22, 0.72, 0.28, 1);
 
   --font-ui-sans: var(--font-inter), "Inter", "Nunito", ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
@@ -525,6 +846,10 @@ html[data-ui="glass"] .auth {
   background-color: var(--color-canvas);
 }
 
+html[data-ui="glass"] .auth ::selection {
+  background: rgba(99, 102, 241, 0.18);
+  color: #111827;
+}
 html[data-ui="glass"] .auth input,
 html[data-ui="glass"] .auth select,
 html[data-ui="glass"] .auth textarea {
@@ -542,9 +867,14 @@ html[data-ui="glass"] .auth .ac-btn {
 html[data-ui="glass"] .auth .ac-btn:hover:not(:disabled) {
   background-color: var(--color-primary-hover);
 }
+/* 左上角品牌标：还原为 Soft UI 浅色渐变，免疫暗夜玻璃覆盖 */
 html[data-ui="glass"] .auth .ac-brand-mark {
+  background-color: var(--color-primary);
   background-image: linear-gradient(135deg, #818cf8 0%, #6366f1 52%, #ec4899 100%);
   border: 0;
+  box-shadow:
+    0 8px 20px -8px rgba(99, 102, 241, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
   color: #ffffff;
   font-family: var(--font-display);
 }
@@ -553,5 +883,18 @@ html[data-ui="glass"] .auth .ac-brand-word {
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+  color: transparent;
   font-family: var(--font-display);
+}
+/* 飞书按钮：全局玻璃样式 html[data-ui="glass"] .ac-btn-ghost 优先级更高，需显式还原 */
+html[data-ui="glass"] .auth .ac-btn-ghost {
+  background-color: var(--color-primary-soft);
+  border: 0;
+  color: var(--color-primary);
+  box-shadow: none;
+}
+html[data-ui="glass"] .auth .ac-btn-ghost:hover {
+  background-color: #e0e7ff;
+  color: var(--color-primary-hover);
+  box-shadow: none;
 }
