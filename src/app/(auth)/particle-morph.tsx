@@ -247,7 +247,7 @@ export function ParticleMorph() {
     let accRx = 0;
     let accRy = 0;
     let accRz = 0;
-    let flip = { rx: 0, ry: 0, rz: 0 }; // 当前周期 morph 的翻转增量（弧度）
+    const flip = { rx: 0, ry: 0, rz: 0 }; // 当前周期 morph 的翻转增量（弧度）
 
     // 浅色画布：常规 source-over 叠加（lighter 在白底上会把粒子冲淡到看不见）
     ctx.globalCompositeOperation = "source-over";
