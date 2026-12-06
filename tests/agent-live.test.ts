@@ -11,9 +11,9 @@ async function makeUser(email: string) {
   return createUser({ email, password: "password123", name: email.split("@")[0] });
 }
 
-// 真机演武：真实呼叫 DeepSeek，耗额度。无密钥则整阵跳过，故 `npm test` 默认不触达。
-// 跑法：export DEEPSEEK_API_KEY=sk-xxx && npx dotenv -e .env.test -- npx vitest run tests/agent-live.test.ts
-describe.skipIf(!process.env.DEEPSEEK_API_KEY)("真实 DeepSeek 演武", () => {
+// 真机演武：真实呼叫华为云 MaaS（盘古），耗额度。无密钥则整阵跳过，故 `npm test` 默认不触达。
+// 跑法：export HUAWEI_MAAS_API_KEY=<MaaS API Key> && npx dotenv -e .env.test -- npx vitest run tests/agent-live.test.ts
+describe.skipIf(!process.env.HUAWEI_MAAS_API_KEY)("真实华为云 MaaS（盘古）演武", () => {
   beforeEach(resetDb);
 
   it("复现陛下截图之输入：帮我新建一个完成ai", async () => {

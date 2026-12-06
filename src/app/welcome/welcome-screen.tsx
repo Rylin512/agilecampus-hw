@@ -26,8 +26,6 @@ const QUOTES = [
 
 type Props = {
   username: string;
-  /** 用户头像 URL，null 表示没传过头像（回落成名字首字） */
-  avatarUrl: string | null;
   /** 用户所选时区：钟面、日期、昼夜与问候语一律按它算，不按浏览器本地时间 */
   timeZone: string;
   overdue: number;
@@ -40,7 +38,6 @@ type Props = {
 
 export function WelcomeScreen({
   username,
-  avatarUrl,
   timeZone,
   overdue,
   dueToday,
