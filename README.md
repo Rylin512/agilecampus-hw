@@ -213,6 +213,7 @@ curl -X POST "$AGILECAMPUS_URL/api/agent/tasks" \
 | `POST /api/agent/tasks` | 新建任务 | `projectId`、`title`（必填），`assigneeId`、`startDate`、`dueDate`、`milestoneId`、`priority` 可选 |
 | `POST /api/agent/tasks/complete` | 标记完成并写完成说明 | `taskId`、`completionNote` |
 | `POST /api/agent/resource-usage` | 登记资源占用 | `teamId`、`resourceName`、`startTime`（必填），`purpose`、`endTime` 可选 |
+| `POST /api/agent/actions` | 统一动作入口，覆盖团队、资源库、审批、个人设置等全平台操作 | `action` + `input`；`GET /api/agent/actions` 列出全部动作 |
 
 响应 `200` 返回精简对象（含 `id`）；`400` 格式错误、`401` 令牌无效、`403` 越权。令牌在 `/settings` 生成，明文只显示一次，库中仅存 sha256。完整契约见 [`docs/agent-api.md`](docs/agent-api.md)，仓库还带 `.claude/skills/agilecampus/` 供 Claude Code 直接调用。
 
