@@ -172,6 +172,12 @@ h1.font-display {
 }
 
 /* —— 弹窗 / 面板入场 —— */
+:root {
+  --ease-glass: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-glass-fast: 300ms;
+  --duration-glass: 500ms;
+}
+
 @keyframes ac-dialog-pop {
   from {
     opacity: 0;
@@ -183,11 +189,43 @@ h1.font-display {
   }
 }
 .ac-dialog-pop {
-  animation: ac-dialog-pop 0.3s var(--soft-ease) both;
+  animation: ac-dialog-pop 0.32s var(--ease-glass) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .ac-dialog-pop {
     animation: none;
+  }
+}
+
+/* —— 下滑内容浮现动画（Scroll Reveal）——
+   仅过渡 opacity 与 transform，绝不对 backdrop-filter 做动画 */
+.ac-scroll-reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity var(--duration-glass) var(--ease-glass) var(--reveal-delay, 0ms),
+    transform var(--duration-glass) var(--ease-glass) var(--reveal-delay, 0ms);
+}
+.ac-scroll-reveal[data-reveal="visible"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* —— 任务 / 项目进度条平滑宽度过渡 —— */
+.ac-progress-fill,
+.glass-progress-fill {
+  transition: width var(--duration-glass) var(--ease-glass);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ac-scroll-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .ac-progress-fill,
+  .glass-progress-fill {
+    transition: none !important;
   }
 }
 
@@ -199,17 +237,23 @@ h1.font-display {
     background-color: var(--color-surface);
     box-shadow: var(--shadow-card);
     transition:
-      transform 0.5s var(--soft-ease),
-      box-shadow 0.5s var(--soft-ease),
-      background-color 0.3s ease;
+      transform 0.5s var(--ease-glass),
+      box-shadow 0.5s var(--ease-glass),
+      border-color 0.3s var(--ease-glass),
+      background-color 0.3s var(--ease-glass);
   }
 
-  /* 可点卡片 / 需要浮起的卡片：hover 上浮 + 阴影转靛蓝 */
+  /* 可点卡片 / 需要浮起的卡片：hover 上浮 + 阴影转靛蓝，按下轻微回缩 */
   a.ac-card:hover,
   button.ac-card:hover,
   .ac-card-hover:hover {
     transform: translateY(-4px);
     box-shadow: var(--shadow-card-hover);
+  }
+  a.ac-card:active,
+  button.ac-card:active,
+  .ac-card-hover:active {
+    transform: scale(0.99);
   }
 
   /* 图标块：56px / 40px 圆形或 16px 圆角，主色 10% 底 */
@@ -243,6 +287,7 @@ h1.font-display {
       0 12px 32px rgba(99, 102, 241, 0.12);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
+    animation: ac-dialog-pop 0.32s var(--ease-glass) both;
   }
 
   /* 整卡可点：伪元素铺满最近定位祖先 */
@@ -433,38 +478,47 @@ h1.font-display {
 a.ac-badge,
 button.ac-badge {
   transition:
-    background-color 0.3s ease,
-    color 0.3s ease,
-    transform 0.25s var(--soft-ease),
-    box-shadow 0.25s var(--soft-ease);
+    border-color var(--duration-glass-fast) var(--ease-glass),
+    background-color var(--duration-glass-fast) var(--ease-glass),
+    color var(--duration-glass-fast) var(--ease-glass),
+    transform var(--duration-glass-fast) var(--ease-glass),
+    box-shadow var(--duration-glass-fast) var(--ease-glass);
 }
 a.ac-badge:hover,
 button.ac-badge:hover {
   transform: translateY(-1px);
   box-shadow: 0 8px 18px -12px rgba(99, 102, 241, 0.45);
 }
+a.ac-badge:active,
 button.ac-badge:active:not(:disabled) {
-  transform: translateY(0) scale(0.97);
+  transform: scale(0.99);
 }
 
 /* 原生按钮也统一缓动，避免 hover 时颜色硬切 */
 button:not(:disabled) {
   transition:
-    color 0.25s ease,
-    background-color 0.25s ease,
-    border-color 0.25s ease,
-    box-shadow 0.25s ease,
-    transform 0.25s var(--soft-ease);
+    color var(--duration-glass-fast) var(--ease-glass),
+    background-color var(--duration-glass-fast) var(--ease-glass),
+    border-color var(--duration-glass-fast) var(--ease-glass),
+    box-shadow var(--duration-glass-fast) var(--ease-glass),
+    transform var(--duration-glass-fast) var(--ease-glass);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .app-content > .messages-page,
   .app-content > div.mx-auto,
-  .app-content > main > * {
+  .app-content > main > *,
+  .ac-dialog-panel {
     animation: none !important;
   }
   a.ac-badge:hover,
-  button.ac-badge:hover {
+  button.ac-badge:hover,
+  a.ac-card:hover,
+  button.ac-card:hover,
+  .ac-card-hover:hover,
+  a.ac-card:active,
+  button.ac-card:active,
+  .ac-card-hover:active {
     transform: none;
   }
 }

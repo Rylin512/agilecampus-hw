@@ -34,6 +34,7 @@ import { ProjectCommentList } from "./project-comment-list";
 import { TaskStatusPie } from "./task-status-pie";
 import { LastProjectTracker } from "./last-project-tracker";
 import { ProjectPageHeader } from "./project-nav";
+import { ScrollReveal } from "@/components/scroll-reveal";
 
 export default async function ProjectPage({
   params,
@@ -224,7 +225,7 @@ export default async function ProjectPage({
 
       {/* 任务数据库：Notion 数据库式的任务总览（只读，操作在看板/详情页） */}
       {/* 任务数据库：Notion 式只读总览表 + 按类型筛选（URL dbf 参数，服务端过滤） */}
-      <section className="space-y-2">
+      <ScrollReveal as="section" className="space-y-2">
         <TaskDatabaseFilterBar
           defs={propertyDefs.map((d) => ({
             id: d.id,
@@ -243,10 +244,11 @@ export default async function ProjectPage({
           progress={progress}
           total={projectTasks.length}
         />
-      </section>
+      </ScrollReveal>
 
       {/* 新建任务与附件中心并排一行：任务卡收窄，附件中心做固定宽度的入口卡 */}
-      <div
+      <ScrollReveal
+        delay={40}
         className={`grid items-stretch gap-4 ${
           canWrite ? "lg:grid-cols-[minmax(0,1fr)_30rem] lg:min-h-80" : ""
         }`}
@@ -284,10 +286,10 @@ export default async function ProjectPage({
               : "按任务上传与查看项目文件"}
           </span>
         </Link>
-      </div>
+      </ScrollReveal>
 
       {/* 项目留言板：对标任务留言板，挂在新任务与最新记录之间 */}
-      <section className="ac-card p-5">
+      <ScrollReveal as="section" delay={40} className="ac-card p-5">
         <ProjectCommentList
           projectId={projectId}
           comments={projectBoardComments}
@@ -296,11 +298,11 @@ export default async function ProjectPage({
           timeZone={tz}
           members={members}
         />
-      </section>
+      </ScrollReveal>
 
       {/* 底部信息区：最新记录 + 任务分布。两块与「新建任务」卡等高（20rem），
           记录再多也只内部滚动，不再把页面撑长 */}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_30rem]">
+      <ScrollReveal delay={40} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_30rem]">
         <div className="h-80">
           {/* 本项目专属口径：只统计该项目的记录（不限「分配给我」）；「清除记录」只清自己视角 */}
           <ActivityFeed
@@ -314,7 +316,7 @@ export default async function ProjectPage({
           />
         </div>
         <TaskStatusPie counts={taskStatusCounts} />
-      </div>
+      </ScrollReveal>
     </main>
   );
 }
