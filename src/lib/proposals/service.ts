@@ -450,6 +450,8 @@ export async function maybeCreateTaskWatchProposal(input: {
   origin?: "web" | "proposal" | "system";
 }): Promise<void> {
   if (input.origin === "proposal" || input.origin === "system") return;
+  // 测试库是共享的：默认关掉后台守望写入，专用用例可显式打开。
+  if (process.env.NODE_ENV === "test" && process.env.PROPOSAL_WATCH_IN_TEST !== "1") return;
   if (!process.env.HUAWEI_MAAS_API_KEY?.trim()) {
     // 无密钥时仍可保留确定性兜底——但延时/审批本身已经入库，守望提案不是主流程。
   }
