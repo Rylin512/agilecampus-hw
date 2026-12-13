@@ -8,6 +8,7 @@ import {
   dmGroups,
   projects,
   resourceUsages,
+  skills,
   tasks,
   teamMembers,
   users,
@@ -16,6 +17,7 @@ import { getProjectForUser } from "@/lib/project";
 import { createTask, updateTask } from "@/lib/task";
 import { applyTaskSuccessorDelta } from "@/lib/task";
 import { endResourceUsage } from "@/lib/resource";
+import { createSkill } from "@/lib/skill";
 import { AppError, ForbiddenError } from "@/lib/errors";
 import { getModel } from "@/lib/agent/model";
 import {
@@ -254,7 +256,11 @@ async function restoreSnapshot(
   projectId: string,
   snapshot: ProposalBeforeSnapshot | null,
   createdTaskIds: string[],
+  createdSkillIds: string[] = [],
 ): Promise<void> {
+  if (createdSkillIds.length) {
+    await db.delete(skills).where(inArray(skills.id, createdSkillIds));
+  }
   if (createdTaskIds.length) {
     // 先删后建：同一批里父任务可能先建、子任务后建，倒序删除避免父级外键先被删
     await db.delete(tasks).where(inArray(tasks.id, [...createdTaskIds].reverse()));
@@ -283,7 +289,8 @@ async function applyOperations(
   projectId: string,
   operations: ProposalOperation[],
   createdTaskIds: string[],
-): Promise<{ createdTaskIds: string[] }> {
+  createdSkillIds: string[],
+): Promise<{ createdTaskIds: string[]; createdSkillIds: string[] }> {
   await db.transaction(async (tx) => {
     for (const op of operations) {
       switch (op.kind) {
@@ -349,7 +356,8 @@ async function applyOperations(
         case "upload_attachment":
           throw new AppError("提案附件落库暂未启用，请先下载附件后手工上传");
         case "create_skill_draft":
-          throw new AppError("Skill 草案落库暂未启用");
+          // Skill 不在任务事务里，和依赖/资源一样放到事务后执行
+          break;
       }
     }
   });
@@ -366,8 +374,20 @@ async function applyOperations(
     if (op.kind === "end_resource") {
       await endResourceUsage(actorId, op.usageId);
     }
+    if (op.kind === "create_skill_draft") {
+      const skill = await createSkill(
+        actorId,
+        {
+          name: op.name,
+          description: op.description,
+          instructions: op.instructions,
+        },
+        { source: "agent", origin: "agilecampus" },
+      );
+      createdSkillIds.push(skill.id);
+    }
   }
-  return { createdTaskIds };
+  return { createdTaskIds, createdSkillIds };
 }
 
 async function rollbackAppliedOperations(
@@ -376,6 +396,7 @@ async function rollbackAppliedOperations(
   operations: ProposalOperation[],
   snapshot: ProposalBeforeSnapshot | null,
   createdTaskIds: string[],
+  createdSkillIds: string[],
 ) {
   for (const op of operations) {
     if (op.kind === "edit_links") {
@@ -394,7 +415,7 @@ async function rollbackAppliedOperations(
         .catch(() => {});
     }
   }
-  await restoreSnapshot(projectId, snapshot, createdTaskIds);
+  await restoreSnapshot(projectId, snapshot, createdTaskIds, createdSkillIds);
 }
 
 const watchDraftSchema = z.object({
@@ -603,6 +624,8 @@ export async function decideProposal(
         operations,
         snapshot,
         snapshot?.createdTaskIds ?? [],
+        (snapshot as (ProposalBeforeSnapshot & { createdSkillIds?: string[] }) | null)
+          ?.createdSkillIds ?? [],
       );
     } catch (error) {
       await db
@@ -671,9 +694,20 @@ export async function decideProposal(
     .where(eq(aiProposals.id, proposalId));
 
   const createdTaskIds: string[] = [];
+  const createdSkillIds: string[] = [];
   try {
-    await applyOperations(actorId, proposal.projectId, operations, createdTaskIds);
-    const finalSnapshot: ProposalBeforeSnapshot = { ...snapshot, createdTaskIds };
+    await applyOperations(
+      actorId,
+      proposal.projectId,
+      operations,
+      createdTaskIds,
+      createdSkillIds,
+    );
+    const finalSnapshot = {
+      ...snapshot,
+      createdTaskIds,
+      createdSkillIds,
+    } as ProposalBeforeSnapshot & { createdSkillIds: string[] };
     const [updated] = await db
       .update(aiProposals)
       .set({
@@ -699,6 +733,7 @@ export async function decideProposal(
       operations,
       snapshot,
       createdTaskIds,
+      createdSkillIds,
     ).catch(() => {});
     await db
       .update(aiProposals)

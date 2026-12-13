@@ -15,6 +15,17 @@ import { submitProposal } from "./service";
 
 const ACTION_CUES =
   /(负责|完成|提交|截止|上线|修复|整理|调研|开发|测试|产出|交付|周四|周五|周六|周日|明天|后天|本周)/;
+const CONSENSUS_CUES =
+  /(统一|约定|以后都|今后|最佳实践|结论|规范|标准|口径|流程|默认)/;
+
+const skillDraftSchema = z.object({
+  shouldPropose: z.boolean().optional(),
+  title: z.string().min(1).max(120),
+  reasoning: z.string().max(800).optional(),
+  name: z.string().min(1).max(64),
+  description: z.string().min(1).max(300),
+  instructions: z.string().min(1).max(20_000),
+});
 
 const draftSchema = z.object({
   shouldPropose: z.boolean().optional(),
@@ -33,6 +44,27 @@ const draftSchema = z.object({
     .min(1)
     .max(3),
 });
+
+function jsonPayload(text: string): unknown | null {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+  const raw = (fenced?.[1] ?? text).trim();
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(raw.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+function parseSkillDraft(text: string): z.infer<typeof skillDraftSchema> | null {
+  const payload = jsonPayload(text);
+  if (payload === null) return null;
+  const parsed = skillDraftSchema.safeParse(payload);
+  if (!parsed.success || parsed.data.shouldPropose === false) return null;
+  return parsed.data;
+}
 
 function parseDraft(text: string): z.infer<typeof draftSchema> | null {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
@@ -64,7 +96,10 @@ export async function maybeCreateChatProposal(input: {
 }): Promise<void> {
   if (!process.env.HUAWEI_MAAS_API_KEY?.trim()) return;
   const content = input.content.trim();
-  if (content.length < 6 || !ACTION_CUES.test(content)) return;
+  if (content.length < 6) return;
+  const actionCue = ACTION_CUES.test(content);
+  const consensusCue = CONSENSUS_CUES.test(content);
+  if (!actionCue && !consensusCue) return;
 
   const [existing] = await db
     .select({ id: aiProposals.id })
@@ -125,6 +160,44 @@ export async function maybeCreateChatProposal(input: {
       )[0] ?? null;
   }
   if (!target) return;
+
+  if (consensusCue) {
+    const skillResult = await generateText({
+      model: getModel(),
+      temperature: 0,
+      prompt: [
+        "你是 AgileCampus 的群聊技术共识沉淀器。只提取群聊中已经形成、可复用的技术做法/规范。",
+        "没有明确共识就返回 {\"shouldPropose\":false}；不要从普通讨论里脑补规范。",
+        "输出 JSON：{shouldPropose,title,reasoning,name,description,instructions}。",
+        "name ≤64 字；description ≤300 字，说明何时使用；instructions ≤20000 字，写成可执行步骤。",
+        "",
+        `群名：${group.name}`,
+        `消息：${content}`,
+      ].join("\n"),
+    });
+    const skill = parseSkillDraft(skillResult.text);
+    if (!skill) return;
+    await submitProposal({
+      actorId: input.actorId,
+      projectId: target.id,
+      groupId: input.groupId,
+      sourceMessageId: input.messageId,
+      source: "chat_ambient",
+      agentLabel: "盘古群聊听诊 Bot",
+      triggerEvent: "chat.consensus_detected",
+      title: skill.title,
+      reasoning: skill.reasoning ?? "",
+      operations: [
+        {
+          kind: "create_skill_draft",
+          name: skill.name,
+          description: skill.description,
+          instructions: skill.instructions,
+        },
+      ],
+    });
+    return;
+  }
 
   const result = await generateText({
     model: getModel(),
