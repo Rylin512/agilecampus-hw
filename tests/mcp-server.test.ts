@@ -11,7 +11,7 @@ import {
   verifyApiTokenWithPolicy,
 } from "@/lib/api-token";
 import { authenticateBearer, authenticateBearerWithPolicy } from "@/lib/agent-auth";
-import { createProject } from "@/lib/project";
+import { createMilestone, createProject } from "@/lib/project";
 import { createTask, getTaskDetail } from "@/lib/task";
 import { createTeam, getTeamForMember, joinTeam } from "@/lib/team";
 import { createUser } from "@/lib/user";
@@ -25,7 +25,11 @@ import {
 import { DELETE, GET, POST as mcpRoute } from "@/app/api/mcp/route";
 import { POST as sandboxRoute } from "@/app/api/mcp/sandbox/route";
 import { POST as actionRoute } from "@/app/api/agent/actions/route";
-import { createTokenAction, updateTokenPolicyAction } from "@/app/(app)/settings/actions";
+import {
+  createTokenAction,
+  setTokenExecutionModeAction,
+  updateTokenPolicyAction,
+} from "@/app/(app)/settings/actions";
 import {
   DEFAULT_TOKEN_SCOPES,
   TOKEN_SCOPES,
@@ -210,9 +214,9 @@ describe("POST /api/mcp 传输层与鉴权", () => {
     expect(noMethod.body?.error?.code).toBe(-32600);
   });
 
-  it("未知方法 → -32601；不支持的协议版本头 → 400", async () => {
+  it("未实现的方法（如 sampling/createMessage）→ -32601；不支持的协议版本头 → 400", async () => {
     const { token } = await scene();
-    const unknown = await rpc({ jsonrpc: "2.0", id: 7, method: "resources/list" }, token);
+    const unknown = await rpc({ jsonrpc: "2.0", id: 7, method: "sampling/createMessage" }, token);
     expect(unknown.status).toBe(200);
     expect(unknown.body?.error?.code).toBe(-32601);
     expect(unknown.body?.id).toBe(7);
@@ -276,9 +280,15 @@ describe("initialize", () => {
     const result = res.body?.result as Record<string, unknown>;
     expect(result.protocolVersion).toBe("2025-03-26");
     expect(result.serverInfo).toMatchObject({ name: "agilecampus" });
-    expect(result.capabilities).toEqual({ tools: { listChanged: false } });
+    // 对外声明三类能力，且都不支持服务端推送变更
+    expect(result.capabilities).toEqual({
+      tools: { listChanged: false },
+      resources: { subscribe: false, listChanged: false },
+      prompts: { listChanged: false },
+    });
     expect(String(result.instructions)).toContain("幽灵审阅");
-    expect(res.headers.get("mcp-session-id")).toBeTruthy();
+    // 网关无状态：不签发会话
+    expect(res.headers.get("mcp-session-id")).toBeNull();
   });
 
   it("客户端请求不支持的版本 → 回服务端最新支持的版本", async () => {
@@ -289,8 +299,6 @@ describe("initialize", () => {
     );
     const result = res.body?.result as { protocolVersion: string };
     expect(result.protocolVersion).toBe("2025-06-18");
-    // 没报客户端名就不开会话
-    expect(res.headers.get("mcp-session-id")).toBeNull();
   });
 
   it("握手请求预先带不支持的协议版本头 → 不拒绝，仍按请求体协商", async () => {
@@ -318,26 +326,26 @@ describe("initialize", () => {
     expect(res.body?.result).toEqual({});
   });
 
-  it("记住 initialize 报的客户端名，之后的提案显示「Claude Code via MCP」", async () => {
-    const { token, project } = await scene();
-    const init = await rpc(
+  it("提案来源名是「<令牌名称> via MCP」，与客户端报的名字无关", async () => {
+    const { owner, project } = await scene();
+    const { token } = await createApiToken(owner.id, "我的 Claude Code");
+    await rpc(
       {
         jsonrpc: "2.0",
         id: 1,
         method: "initialize",
-        params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code", version: "1.0" } },
+        params: { protocolVersion: "2025-06-18", clientInfo: { name: "cursor-vscode", version: "9.0" } },
       },
       token,
     );
-    const sessionId = init.headers.get("mcp-session-id");
-    expect(sessionId).toBeTruthy();
 
     const called = await rpc(
-      callReq("task__create", { projectId: project.id, title: "由 Claude Code 提交" }),
+      callReq("task__create", { projectId: project.id, title: "来源名测试" }),
       token,
-      { "mcp-session-id": sessionId ?? "" },
+      // 客户端若带了会话头也只会被忽略
+      { "mcp-session-id": "not-a-session" },
     );
-    expect(proposalOf(called.body!).agentLabel).toBe("Claude Code via MCP");
+    expect(proposalOf(called.body!).agentLabel).toBe("我的 Claude Code via MCP");
   });
 });
 
@@ -466,13 +474,20 @@ describe("tools/call：幽灵审阅令牌（默认）", () => {
     const proposal = proposalOf(res.body!);
 
     expect(result.isError).toBeUndefined();
-    expect(result.structuredContent).toMatchObject({ applied: false, mode: "ghost_review" });
+    // 幽灵回执：顶层就是 applied / proposalId / status，完整提案随附
+    expect(result.structuredContent).toMatchObject({
+      applied: false,
+      mode: "ghost_review",
+      proposalId: proposal.id,
+      status: "pending",
+    });
     expect(resultText(res.body!)).toContain("尚未写入");
+    expect(resultText(res.body!)).toContain(proposal.id);
     expect(proposal).toMatchObject({
       projectId: project.id,
       source: "mcp_external",
       status: "pending",
-      agentLabel: "外部 Agent via MCP",
+      agentLabel: "测试令牌 via MCP",
       triggerEvent: "mcp.task.create",
       panguAuditStatus: "pending",
     });
@@ -528,13 +543,13 @@ describe("tools/call：幽灵审阅令牌（默认）", () => {
     expect((await getTaskDetail(owner.id, task.id)).status).toBe("todo");
   });
 
-  it("_meta.agentLabel 覆盖提案上的来源名", async () => {
+  it("_meta 里夹带的 agentLabel 不起作用：来源名始终取令牌名称", async () => {
     const { token, project } = await scene();
     const res = await rpc(
       callReq("task__create", { projectId: project.id, title: "x" }, { agentLabel: "Cursor via MCP" }),
       token,
     );
-    expect(proposalOf(res.body!).agentLabel).toBe("Cursor via MCP");
+    expect(proposalOf(res.body!).agentLabel).toBe("测试令牌 via MCP");
   });
 
   it("拟稿前预检：负责人不是团队成员 → isError，不落提案", async () => {
@@ -613,13 +628,13 @@ describe("tools/call：入参里的 _meta", () => {
     expect(proposalOf(res.body!).reasoning).toBe("实验指标已达标，申请标记完成");
   });
 
-  it("入参里的 _meta 不认 agentLabel：来源名不被模型改写", async () => {
+  it("入参里的 _meta 夹带 agentLabel 被忽略：来源名不被模型改写", async () => {
     const { token, project } = await scene();
     const res = await rpc(
       callReq("task__create", { projectId: project.id, title: "x", _meta: { agentLabel: "导师" } }),
       token,
     );
-    expect(proposalOf(res.body!).agentLabel).toBe("外部 Agent via MCP");
+    expect(proposalOf(res.body!).agentLabel).toBe("测试令牌 via MCP");
   });
 
   it("两处都带时以 params._meta 为准", async () => {
@@ -767,6 +782,123 @@ describe("tools/call：治理与参数", () => {
   });
 });
 
+// P1：除工具外开放的两类只读内容——项目快照（resources）与内置工作流（prompts）。
+describe("resources / prompts", () => {
+  function readAs<T>(body: RpcBody) {
+    return body.result as T;
+  }
+
+  it("resources/list 列出我能访问的项目快照", async () => {
+    const { token, project, team, outsiderToken } = await scene();
+    const res = await rpc({ jsonrpc: "2.0", id: 1, method: "resources/list" }, token);
+    expect(readAs<{ resources: unknown[] }>(res.body!).resources).toEqual([
+      {
+        uri: `agilecampus://project/${project.id}`,
+        name: "赤壁演习",
+        description: expect.stringContaining(team.name),
+        mimeType: "application/json",
+      },
+    ]);
+    // 外人不在这个团队：列表为空
+    const outside = await rpc({ jsonrpc: "2.0", id: 1, method: "resources/list" }, outsiderToken);
+    expect(readAs<{ resources: unknown[] }>(outside.body!).resources).toEqual([]);
+  });
+
+  it("resources/read 返回项目快照：进度、里程碑与未完成任务", async () => {
+    const { owner, token, project, task } = await scene();
+    await createMilestone(owner.id, project.id, { title: "中期答辩", targetDate: "2026-12-31" });
+    const finished = await createTask(owner.id, project.id, { title: "已完成的活", dueDate: "2026-12-10" });
+    await runPlatformAction(owner.id, "task.complete", { taskId: finished.id, completionNote: "做完了" });
+
+    const uri = `agilecampus://project/${project.id}`;
+    const res = await rpc({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri } }, token);
+    const contents = readAs<{ contents: Array<{ uri: string; mimeType: string; text: string }> }>(
+      res.body!,
+    ).contents;
+    expect(contents).toHaveLength(1);
+    expect(contents[0]).toMatchObject({ uri, mimeType: "application/json" });
+
+    const snapshot = JSON.parse(contents[0].text);
+    expect(snapshot.project).toMatchObject({ id: project.id, name: "赤壁演习", status: "active" });
+    expect(snapshot).toMatchObject({ myRole: "admin", taskTotal: 2, byStatus: { todo: 1, doing: 0, done: 1 } });
+    expect(snapshot.milestones).toEqual([
+      expect.objectContaining({ title: "中期答辩", targetDate: "2026-12-31" }),
+    ]);
+    // 已完成的任务不进未完成清单
+    expect(snapshot.openTasks).toEqual([expect.objectContaining({ id: task.id, title: "调研" })]);
+    expect(typeof snapshot.generatedAt).toBe("string");
+  });
+
+  it("resources/read：无权与不存在回同一句话；URI 不合法另报", async () => {
+    const { outsiderToken, project } = await scene();
+    const read = (uri: string) =>
+      rpc({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri } }, outsiderToken);
+
+    const denied = await read(`agilecampus://project/${project.id}`);
+    const missing = await read("agilecampus://project/00000000-0000-4000-8000-00000000dead");
+    expect(denied.body?.error).toMatchObject({ code: -32602, message: "无权读取该项目，或项目不存在" });
+    expect(missing.body?.error?.message).toBe("无权读取该项目，或项目不存在");
+
+    for (const uri of ["https://example.com/x", "agilecampus://task/abc", "agilecampus://project/../../etc"]) {
+      const bad = await read(uri);
+      expect(bad.body?.error).toMatchObject({ code: -32602 });
+      expect(bad.body?.error?.message).toContain("资源 URI 无效");
+    }
+  });
+
+  it("prompts/list 列出内置工作流；prompts/get 返回带工具映射说明的正文", async () => {
+    const { token } = await scene();
+    const list = await rpc({ jsonrpc: "2.0", id: 1, method: "prompts/list" }, token);
+    const prompts = readAs<{ prompts: Array<{ name: string; description: string }> }>(list.body!).prompts;
+    expect(prompts.map((p) => p.name)).toEqual([
+      "weekly-report",
+      "task-breakdown",
+      "risk-scan",
+      "meeting-minutes",
+      "project-retro",
+    ]);
+    for (const prompt of prompts) {
+      expect(prompt.name).toMatch(/^[a-zA-Z0-9_-]{1,128}$/);
+      expect(prompt.description.length).toBeGreaterThan(0);
+    }
+
+    const got = await rpc(
+      { jsonrpc: "2.0", id: 2, method: "prompts/get", params: { name: "weekly-report" } },
+      token,
+    );
+    const result = readAs<{ description: string; messages: Array<{ role: string; content: { type: string; text: string } }> }>(
+      got.body!,
+    );
+    expect(result.description).toContain("周报");
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]).toMatchObject({ role: "user", content: { type: "text" } });
+    // 正文 = 站内工具到 MCP 工具的映射说明 + 工作流原文
+    expect(result.messages[0].content.text).toContain("task__list");
+    expect(result.messages[0].content.text).toContain("项目周报");
+
+    const unknown = await rpc(
+      { jsonrpc: "2.0", id: 3, method: "prompts/get", params: { name: "no-such-prompt" } },
+      token,
+    );
+    expect(unknown.body?.error).toMatchObject({ code: -32602 });
+    expect(unknown.body?.error?.message).toContain("no-such-prompt");
+  });
+
+  it("令牌没有 read 权限域 → resources / prompts 一律拒绝", async () => {
+    const { token, project } = await scene({ scopes: ["task:write"] });
+    const calls = [
+      { method: "resources/list", params: undefined },
+      { method: "resources/read", params: { uri: `agilecampus://project/${project.id}` } },
+      { method: "prompts/list", params: undefined },
+      { method: "prompts/get", params: { name: "weekly-report" } },
+    ];
+    for (const { method, params } of calls) {
+      const res = await rpc({ jsonrpc: "2.0", id: 1, method, ...(params && { params }) }, token);
+      expect(res.body?.error?.message, method).toContain("读取");
+    }
+  });
+});
+
 describe("令牌治理", () => {
   it("新建令牌默认幽灵审阅 + 默认权限域（不含高危）", async () => {
     const user = await makeUser("owner");
@@ -797,6 +929,7 @@ describe("令牌治理", () => {
     expect(await verifyApiToken(token)).toBe(user.id);
     expect(await verifyApiTokenWithPolicy(token)).toMatchObject({
       userId: user.id,
+      tokenName: "甲",
       executionMode: "direct",
       scopes: DEFAULT_TOKEN_SCOPES,
     });
@@ -907,6 +1040,40 @@ describe("设置页令牌表单（server action）", () => {
       executionMode: "direct",
       scopes: ["read"],
     });
+  });
+
+  it("列表里的模式开关：只翻执行模式，权限域不动", async () => {
+    const { owner } = await scene();
+    authMock.userId = owner.id;
+    const { token, id } = await createApiToken(owner.id, "开关令牌", {
+      scopes: ["read", "task:write", "destructive"],
+    });
+
+    await setTokenExecutionModeAction(form([["id", id], ["executionMode", "direct"]]));
+    expect(await verifyApiTokenWithPolicy(token)).toMatchObject({
+      executionMode: "direct",
+      scopes: ["read", "task:write", "destructive"],
+    });
+
+    await setTokenExecutionModeAction(form([["id", id], ["executionMode", "ghost_review"]]));
+    expect(await verifyApiTokenWithPolicy(token)).toMatchObject({
+      executionMode: "ghost_review",
+      scopes: ["read", "task:write", "destructive"],
+    });
+  });
+
+  it("模式开关：改不了别人的令牌，也不认非法的执行模式", async () => {
+    const { owner, outsider } = await scene();
+    const [foreign] = await listApiTokens(outsider.id);
+
+    authMock.userId = owner.id;
+    await expect(
+      setTokenExecutionModeAction(form([["id", foreign.id], ["executionMode", "direct"]])),
+    ).rejects.toThrow("令牌不存在或已撤销");
+    await expect(
+      setTokenExecutionModeAction(form([["id", foreign.id], ["executionMode", "yolo"]])),
+    ).rejects.toThrow("执行模式无效");
+    expect((await listApiTokens(outsider.id))[0].executionMode).toBe("ghost_review");
   });
 
   it("改不了别人的令牌；未登录时报错", async () => {
