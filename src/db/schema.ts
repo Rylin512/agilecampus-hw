@@ -577,11 +577,20 @@ export const apiTokens = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     tokenHash: text("token_hash").notNull().unique(),
+    // 治理策略：ghost_review = 写操作先入防幻觉护栏并投射看板幽灵卡；direct = 受信任脚本直写落库
+    executionMode: text("execution_mode").notNull().default("ghost_review"),
+    scopes: jsonb("scopes")
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'["read","task:write","resource:write","library:write"]'::jsonb`),
     createdAt: dbTimestampNow("created_at").notNull(),
     lastUsedAt: dbTimestamp("last_used_at"),
     revokedAt: dbTimestamp("revoked_at"),
   },
-  (t) => [index("api_tokens_user_idx").on(t.userId)],
+  (t) => [
+    index("api_tokens_user_idx").on(t.userId),
+    check("api_tokens_execution_mode_chk", sql`${t.executionMode} in ('ghost_review', 'direct')`),
+  ],
 );
 
 // 资源占用登记：团队共享资源（服务器/算力等）的占用记录，纯登记无审批。
@@ -1301,5 +1310,70 @@ export const libraryOperations = pgTable(
   (t) => [
     index("library_operations_library_time_idx").on(t.libraryId, t.createdAt),
     index("library_operations_item_time_idx").on(t.itemId, t.createdAt),
+  ],
+);
+
+// ------------------------------------------------------------------ 自治提案与幽灵看板（ICT 创新底座）
+
+/**
+ * 统一提案表：承载 TOP 1（盘古守望 bot_watch）、TOP 2（外部 MCP 拦截 mcp_external）
+ * 与 TOP 6（群聊潜伏听诊 chat_ambient）的待审变更。
+ *
+ * 状态流转：pending -> committed | rejected | expired；committed -> rolled_back。
+ * 任何写操作经 6 维确定性防幻觉护栏后以幽灵态入库，人类在看板/群聊/飞书任一端原子拍板落库。
+ */
+export const aiProposals = pgTable(
+  "ai_proposals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    // 路由到站内群聊确认卡；无显式归属时可空，由读侧按团队/成员重合度兜底关联
+    groupId: uuid("group_id").references(() => dmGroups.id, { onDelete: "set null" }),
+    // TOP 6 气泡挂载锚点：指向触发听诊的那条群聊消息
+    sourceMessageId: uuid("source_message_id").references(() => dmGroupMessages.id, {
+      onDelete: "set null",
+    }),
+    // bot_watch | mcp_external | chat_ambient
+    source: text("source").notNull(),
+    agentLabel: text("agent_label").notNull(),
+    triggerEvent: text("trigger_event").notNull(),
+    triggerTaskId: uuid("trigger_task_id").references(() => tasks.id, { onDelete: "set null" }),
+    actorId: uuid("actor_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // pending | committed | rejected | rolled_back | expired
+    status: text("status").notNull().default("pending"),
+    title: text("title").notNull(),
+    reasoning: text("reasoning").notNull().default(""),
+    // pending | approved | flagged | skipped
+    panguAuditStatus: text("pangu_audit_status").notNull().default("pending"),
+    panguAuditNote: text("pangu_audit_note"),
+    operationsJson: jsonb("operations_json").$type<unknown[]>().notNull(),
+    beforeSnapshotJson: jsonb("before_snapshot_json").$type<unknown>(),
+    guardrailReportJson: jsonb("guardrail_report_json").$type<unknown>().notNull(),
+    decidedById: uuid("decided_by_id").references(() => users.id, { onDelete: "set null" }),
+    // board_ghost | group_chat | feishu_card | mcp_sandbox
+    decidedChannel: text("decided_channel"),
+    decidedAt: dbTimestamp("decided_at"),
+    createdAt: dbTimestampNow("created_at").notNull(),
+  },
+  (t) => [
+    index("ai_proposals_project_status_idx").on(t.projectId, t.status, t.createdAt),
+    index("ai_proposals_group_created_idx").on(t.groupId, t.createdAt),
+    index("ai_proposals_source_msg_idx").on(t.sourceMessageId),
+    check(
+      "ai_proposals_source_chk",
+      sql`${t.source} in ('bot_watch', 'mcp_external', 'chat_ambient')`,
+    ),
+    check(
+      "ai_proposals_status_chk",
+      sql`${t.status} in ('pending', 'committed', 'rejected', 'rolled_back', 'expired')`,
+    ),
+    check(
+      "ai_proposals_pangu_audit_chk",
+      sql`${t.panguAuditStatus} in ('pending', 'approved', 'flagged', 'skipped')`,
+    ),
   ],
 );
