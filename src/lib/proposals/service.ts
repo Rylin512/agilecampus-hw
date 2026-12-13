@@ -1,4 +1,6 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { generateText } from "ai";
+import { z } from "zod";
 import { db } from "@/db";
 import {
   aiProposals,
@@ -15,6 +17,7 @@ import { createTask, updateTask } from "@/lib/task";
 import { applyTaskSuccessorDelta } from "@/lib/task";
 import { endResourceUsage } from "@/lib/resource";
 import { AppError, ForbiddenError } from "@/lib/errors";
+import { getModel } from "@/lib/agent/model";
 import {
   matchGroupForProject,
   resolveProposalProjectId,
@@ -299,7 +302,7 @@ async function applyOperations(
           }
           const patch = { ...op.patch };
           delete (patch as { assigneeName?: string | null }).assigneeName;
-          await updateTask(actorId, op.taskId, patch, { tx });
+          await updateTask(actorId, op.taskId, patch, { tx, origin: "proposal" });
           break;
         }
         case "create_task": {
@@ -319,7 +322,7 @@ async function applyOperations(
           );
           createdTaskIds.push(created.id);
           if (op.status && op.status !== "todo") {
-            await updateTask(actorId, created.id, { status: op.status }, { tx });
+            await updateTask(actorId, created.id, { status: op.status }, { tx, origin: "proposal" });
           }
           break;
         }
@@ -392,6 +395,156 @@ async function rollbackAppliedOperations(
     }
   }
   await restoreSnapshot(projectId, snapshot, createdTaskIds);
+}
+
+const watchDraftSchema = z.object({
+  title: z.string().min(1).max(120),
+  reasoning: z.string().max(800).optional(),
+  operations: z
+    .array(
+      z.discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("create_task"),
+          title: z.string().min(1).max(120),
+          description: z.string().max(1000).optional(),
+          priority: z.enum(["low", "medium", "high"]).optional(),
+          dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        }),
+        z.object({
+          kind: z.literal("create_subtask"),
+          parentTaskId: z.string().uuid(),
+          title: z.string().min(1).max(120),
+          priority: z.enum(["low", "medium", "high"]).optional(),
+          dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        }),
+      ]),
+    )
+    .min(1)
+    .max(3),
+});
+
+function parseWatchDraft(text: string) {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+  const raw = (fenced?.[1] ?? text).trim();
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = watchDraftSchema.safeParse(JSON.parse(raw.slice(start, end + 1)));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * TOP 1 自治守望：人工延期 / 提交完成审批时，异步生成救火或复核提案。
+ *
+ * 模型不可用、超时或输出不合法时用确定性规则兜底；整个过程不 throw 给
+ * updateTask 的调用方。origin=proposal 的 Bot 落库会直接跳过，防止二次触发。
+ */
+export async function maybeCreateTaskWatchProposal(input: {
+  actorId: string;
+  taskId: string;
+  triggerEvent: "task.delayed" | "task.approval_requested";
+  origin?: "web" | "proposal" | "system";
+}): Promise<void> {
+  if (input.origin === "proposal" || input.origin === "system") return;
+  if (!process.env.HUAWEI_MAAS_API_KEY?.trim()) {
+    // 无密钥时仍可保留确定性兜底——但延时/审批本身已经入库，守望提案不是主流程。
+  }
+
+  const [task] = await db
+    .select({
+      id: tasks.id,
+      projectId: tasks.projectId,
+      title: tasks.title,
+      status: tasks.status,
+      dueDate: tasks.dueDate,
+      parentTaskId: tasks.parentTaskId,
+      assigneeId: tasks.assigneeId,
+    })
+    .from(tasks)
+    .where(eq(tasks.id, input.taskId));
+  if (!task) return;
+  const access = await getProjectForUser(input.actorId, task.projectId).catch(() => null);
+  if (!access || (access.role !== "admin" && access.role !== "student")) return;
+
+  const [existing] = await db
+    .select({ id: aiProposals.id })
+    .from(aiProposals)
+    .where(
+      and(
+        eq(aiProposals.triggerTaskId, task.id),
+        eq(aiProposals.triggerEvent, input.triggerEvent),
+        eq(aiProposals.status, "pending"),
+      ),
+    );
+  if (existing) return;
+
+  const approval = input.triggerEvent === "task.approval_requested";
+  const fallback: z.infer<typeof watchDraftSchema> = approval
+    ? {
+        title: `复核「${task.title}」的完成申请`,
+        reasoning: "任务已提交完成审批，守望 Bot 建议人工复核完成说明与交付物后再通过。",
+        operations: [
+          {
+            kind: "create_task",
+            title: `复核完成申请：${task.title}`.slice(0, 120),
+            description: "由盘古守望 Bot 根据完成审批自动生成；确认交付物与完成说明后可关闭。",
+            priority: "medium",
+            dueDate: task.dueDate ?? undefined,
+          },
+        ],
+      }
+    : {
+        title: `「${task.title}」出现延期，生成跟进方案`,
+        reasoning: "检测到任务截止日被人工推迟，建议补一条高风险跟进子任务，避免下游继续被阻塞。",
+        operations: [
+          {
+            kind: "create_subtask",
+            parentTaskId: task.id,
+            title: `延期风险跟进：${task.title}`.slice(0, 120),
+            priority: "high",
+            dueDate: task.dueDate ?? undefined,
+          },
+        ],
+      };
+
+  let draft = fallback;
+  try {
+    const result = await generateText({
+      model: getModel(),
+      temperature: 0,
+      prompt: [
+        "你是华为云盘古自治守望 Bot。只根据给出的任务事实，生成一张待人类拍板的救火/复核提案。",
+        `输出 JSON：{title,reasoning,operations:[{kind:"create_task"|"create_subtask",...}]}。`,
+        "create_subtask 必须使用给定 taskId 作为 parentTaskId；不要编造不存在的 ID 或日期。",
+        "延期场景补一个高风险跟进子任务；审批提交场景补一个复核任务。最多 2 个操作。",
+        "",
+        `taskId=${task.id}`,
+        `标题=${task.title}`,
+        `状态=${task.status}`,
+        `截止日=${task.dueDate ?? "未设置"}`,
+        `触发=${input.triggerEvent}`,
+      ].join("\n"),
+    });
+    draft = parseWatchDraft(result.text) ?? fallback;
+  } catch {
+    draft = fallback;
+  }
+
+  await submitProposal({
+    actorId: input.actorId,
+    projectId: task.projectId,
+    triggerTaskId: task.id,
+    source: "bot_watch",
+    agentLabel: "华为云盘古守望 Bot",
+    triggerEvent: input.triggerEvent,
+    title: draft.title,
+    reasoning: draft.reasoning ?? "",
+    operations: draft.operations,
+  });
 }
 
 export async function decideProposal(
