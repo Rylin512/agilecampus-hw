@@ -1,16 +1,29 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { verifyApiToken } from "./api-token";
+import { verifyApiToken, verifyApiTokenWithPolicy, type ApiTokenPolicy } from "./api-token";
 import { AppError, ForbiddenError } from "./errors";
 
-// 从 Authorization: Bearer <token> 提取并校验，得 userId | null。
-// 外部写入的认证入口——不信任输入，缺失/畸形/伪造一律 null。
-export async function authenticateBearer(req: Request): Promise<string | null> {
+function bearerToken(req: Request): string | null {
   const header = req.headers.get("authorization");
   if (!header) return null;
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
-  if (!match) return null;
-  return verifyApiToken(match[1].trim());
+  return match ? match[1].trim() : null;
+}
+
+// 从 Authorization: Bearer <token> 提取并校验，得 userId | null。
+// 外部写入的认证入口——不信任输入，缺失/畸形/伪造一律 null。
+// 旧接口：只认身份。/api/agent/* 的各 REST 路由沿用，不受令牌治理策略影响。
+export async function authenticateBearer(req: Request): Promise<string | null> {
+  const token = bearerToken(req);
+  return token ? verifyApiToken(token) : null;
+}
+
+// 同上，但连令牌的治理策略（执行模式 + 权限域）一起返回，供 MCP 网关做分流。
+export async function authenticateBearerWithPolicy(
+  req: Request,
+): Promise<ApiTokenPolicy | null> {
+  const token = bearerToken(req);
+  return token ? verifyApiTokenWithPolicy(token) : null;
 }
 
 export function unauthorized() {
