@@ -2,9 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # 集成分支 feat/ict-innovation 也跑一遍：各成员的分支先并到它，合并后的状态同样要过门禁
+    branches: [main, feat/ict-innovation]
   pull_request:
-    branches: [main]
+    branches: [main, feat/ict-innovation]
 
 # 同一分支/PR 的新提交取消旧的在跑任务，避免排队堆积
 concurrency:
