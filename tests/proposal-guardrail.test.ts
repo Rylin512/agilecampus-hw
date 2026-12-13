@@ -6,7 +6,7 @@ import { createTask, setTaskSuccessors } from "@/lib/task";
 import { runGuardrail } from "@/lib/proposals/guardrail";
 import { decideProposal, submitProposal } from "@/lib/proposals/service";
 import { db } from "@/db";
-import { aiProposals, tasks } from "@/db/schema";
+import { aiProposals, skills, tasks } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import type { ProposalOperation } from "@/lib/proposals/types";
 import { resetDb } from "./helpers";
@@ -181,5 +181,42 @@ describe("proposal service commit / rollback", () => {
     expect(rolledBack.proposal.status).toBe("rolled_back");
     const [afterRollback] = await db.select().from(tasks).where(eq(tasks.id, task.id));
     expect(afterRollback.title).toBe("原始标题");
+  });
+});
+
+describe("P1 skill proposal", () => {
+  it("create_skill_draft 可落库并可回滚删除", async () => {
+    const { owner, project } = await scene();
+    const proposal = await submitProposal({
+      actorId: owner.id,
+      projectId: project.id,
+      source: "chat_ambient",
+      agentLabel: "盘古群聊听诊 Bot",
+      triggerEvent: "chat.consensus_detected",
+      title: "沉淀接口联调规范",
+      operations: [
+        {
+          kind: "create_skill_draft",
+          name: "接口联调规范",
+          description: "需要联调前后端接口时使用",
+          instructions: "1. 先对齐字段；2. 写 Mock；3. 联调后补回归。",
+        },
+      ],
+    });
+    const committed = await decideProposal(owner.id, proposal.id, {
+      action: "commit",
+      channel: "group_chat",
+    });
+    expect(committed.proposal.status).toBe("committed");
+    const created = await db.select().from(skills).where(eq(skills.userId, owner.id));
+    expect(created.map((row) => row.name)).toContain("接口联调规范");
+
+    const rolledBack = await decideProposal(owner.id, proposal.id, {
+      action: "rollback",
+      channel: "group_chat",
+    });
+    expect(rolledBack.proposal.status).toBe("rolled_back");
+    const remaining = await db.select().from(skills).where(eq(skills.userId, owner.id));
+    expect(remaining).toHaveLength(0);
   });
 });
