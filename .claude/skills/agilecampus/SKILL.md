@@ -5,7 +5,91 @@ description: 读写 AgileCampus 敏捷校园——查项目与任务、新建项
 
 # AgileCampus 读写
 
-通过 Personal API Token 以用户身份读写 AgileCampus。所有请求走 `/api/agent/*`，携 `Authorization: Bearer <token>`。
+以用户身份读写 AgileCampus，有两种接入方式，都凭 Personal API Token（`Authorization: Bearer <token>`）：
+
+- **MCP（推荐）**：把本站配成 MCP 服务端，全平台动作自动成为工具，写操作受令牌治理约束（默认「幽灵审阅」：只生成待用户拍板的提案）。见下一节。
+- **REST**：直接调 `/api/agent/*`。注意它**不经幽灵审阅**，写操作立即生效，只应在用户明确要求直接写入、或所用客户端不支持 MCP 时使用。
+
+## 方式一：MCP（推荐）
+
+### 接入
+
+用户在网页「设置 → AI配置 → 个人访问令牌」生成令牌（明文只显一次），然后：
+
+```bash
+claude mcp add --transport http agilecampus "$AGILECAMPUS_URL/api/mcp" \
+  --header "Authorization: Bearer $AGILECAMPUS_TOKEN"
+```
+
+Cursor / Cline 等客户端的通用配置（地址与请求头）：
+
+```json
+{ "mcpServers": { "agilecampus": { "url": "<站点地址>/api/mcp",
+  "headers": { "Authorization": "Bearer <令牌明文>" } } } }
+```
+
+接入后用 `tools/list` 看到的就是本令牌能调用的全部工具，无需记忆下面的清单。
+
+### 工具命名与常用工具
+
+工具名 = 平台动作名里的 `.` 换成 `__`，例如 `task.create` → `task__create`。常用：
+
+| 工具 | 作用 |
+|---|---|
+| `project__list`、`project__milestone__list` | 拿 projectId、teamId、里程碑 |
+| `task__list`、`task__get` | 拿 taskId；看任务现状、前后置依赖 |
+| `task__create`、`task__update`、`task__complete` | 建任务 / 改任务 / 标记完成并填完成说明 |
+| `team__resource__list`、`team__resource__create`、`team__resource__end` | 查、登记、结束算力占用 |
+| `approval__pending`、`approval__decide` | 待办审批 / 审批决定 |
+
+### 治理：令牌的执行模式与权限域
+
+令牌带两项策略，用户可在「设置 → AI配置 → 个人访问令牌」里调整：
+
+- **执行模式**
+  - `ghost_review`（新令牌默认）：写工具**不落库**，只生成一条待人类在看板幽灵卡或群聊确认卡上拍板的提案。
+  - `direct`：写工具立即生效。
+- **权限域**：`read`、`task:write`、`resource:write`、`library:write`、`destructive`。删除 / 解散 / 清空类动作，以及团队管理、群聊、审批这类未单列的写操作，都算高危，须显式勾选 `destructive`。
+
+**幽灵审阅下的汇报纪律**：写工具立刻返回一份回执——`structuredContent` 顶层是 `applied = false`、`proposalId`、`status`，并随附完整的 `proposal`。这表示「已提交待审，尚未生效」——必须这样如实告诉用户，**不得说已创建、已完成、已写入**。可以提醒用户去项目看板或群聊里拍板。回执里的 `status` 是提交那一刻的状态，之后是否落库要凭 `proposalId` 另查。
+
+提案上显示的来源名是「<令牌名称> via MCP」，取自用户给令牌起的名字，不由调用方指定。
+
+删除 / 解散类动作在幽灵审阅令牌下永不执行；遇到「该动作无法转成待审提案」的提示，如实转告用户，让他决定是否把令牌改成直接写入，不要改走 REST 去绕过。
+
+### 资源与提示词（resources / prompts）
+
+除工具外，网关还开放两类只读内容，都需要令牌带 `read` 权限域：
+
+- **项目快照**：`resources/list` 列出用户能访问的项目，URI 形如 `agilecampus://project/<projectId>`；`resources/read` 返回一段 JSON——项目基本信息、我在项目里的角色、任务状态计数、里程碑、未完成任务（最多 30 条，按截止日排序）。想快速了解一个项目的全貌，读它比连调几个工具省事。
+- **内置工作流**：`prompts/list` 列出内置技能（`weekly-report` 周报、`task-breakdown` 任务拆解、`risk-scan` 风险扫描、`meeting-minutes` 会议纪要、`project-retro` 项目复盘）；`prompts/get` 取正文。正文开头附了一段「站内工具 → MCP 工具」的对照，照着把里面的工具名换成 MCP 工具再用；其中生成文档一类的步骤在 MCP 里没有对应工具，成稿直接以文字交付。
+
+### `_meta`：给提案补动机与归属
+
+四个会转成提案的工具（`task__create`、`task__update`、`task__complete`、`team__resource__end`）入参里可以带一个可选的 `_meta` 对象：
+
+```json
+{ "taskId": "<uuid>", "completionNote": "Top-1 精度 92.4%，报告已归档",
+  "_meta": { "reason": "实验指标已达标，申请标记完成" } }
+```
+
+- `reason`：一句话动机，原样展示给拍板的人。建议每次写操作都带上。
+- `projectId`：仅 `team__resource__end` 生效（任务类提案固定归属任务所在项目），不填取该团队最近的进行中项目。
+- `groupId`：指定提案路由到本人在的哪个群聊（须是本人加入的群）；不填则按项目 / 团队自动匹配。
+
+### 不经 MCP 客户端直接调用
+
+端点是标准 MCP Streamable HTTP（JSON-RPC 2.0），支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get`。网关无状态，不签发会话。
+
+```bash
+curl -sS "$AGILECAMPUS_URL/api/mcp" -H "Authorization: Bearer $AGILECAMPUS_TOKEN" \
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"task__list","arguments":{"projectId":"<uuid>"}}}'
+```
+
+工具执行失败（越权、缺权限域、参数不合法）返回 `result.isError = true`，原因在 `result.content[0].text`；未知工具才是 JSON-RPC 错误（`-32602`）。
+
+自己拼 JSON-RPC 时，上面的 `_meta` 也可以写在 `params._meta`（与 `name`、`arguments` 平级），两处都有时以 `params._meta` 为准。
 
 ## 前置配置
 
@@ -15,6 +99,10 @@ description: 读写 AgileCampus 敏捷校园——查项目与任务、新建项
 - `AGILECAMPUS_TOKEN`：令牌明文
 
 **若两者任一缺失**，先停下，引导用户：①登录 AgileCampus →「设置 → 个人访问令牌」生成令牌（明文只显一次）；②把令牌与站点地址配置为上述环境变量（如写入 shell profile 或 `.env`）。配齐后再继续。
+
+## 方式二：REST（`/api/agent/*`）
+
+**注意**：从这里往后的端点都直接写入、**不经幽灵审阅**，写操作立即生效。只在客户端不支持 MCP、或用户明确要求直接写入时使用；执行前向用户确认对象，删除类动作不可恢复。
 
 ## 先读后写：自己查 id，别问用户要 uuid
 
@@ -199,6 +287,8 @@ curl -sS -X POST "$AGILECAMPUS_URL/api/agent/actions" \
 
 ## 要点
 
+- **已接入 MCP 时优先用 MCP 工具**（工具名是「域名__动作」，如 `task__create`）；REST 端点只在客户端不支持 MCP、或用户明确要求直接写入时使用。
+- **幽灵审阅下写工具只返回提案**：`applied = false` 就代表「已提交待审，尚未生效」，汇报时必须这样说。
 - **需要 uuid 而用户只给了名字**（如项目名、任务标题）时，**先调读端点自查**：`GET /api/agent/projects` 得项目与团队 id，`GET /api/agent/projects/<id>/tasks` 得任务 id。名字对不上或同名多个才回问用户。**绝不臆造 uuid**。
 - **解读响应状态**：`200` 成功；`400` 参数错；`401` 令牌无效/缺失/已撤销（提示重新配置或重新生成）；`403` 越权（该令牌主人对目标项目/团队无权限）；`500` 可重试。
 - **绝不回显或落盘令牌明文**。
