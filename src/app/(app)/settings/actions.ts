@@ -283,6 +283,18 @@ export async function updateTokenPolicyAction(
   }
 }
 
+// 令牌列表里的模式开关：点另一半就立即提交。只翻执行模式，权限域不动——
+// 表单里没带 scopes 就不传，免得一次误点把权限域清空。令牌归属与「是否已撤销」由 lib 的更新条件兜底。
+export async function setTokenExecutionModeAction(formData: FormData) {
+  const session = await auth();
+  if (!session?.user) throw new AppError("请先登录");
+
+  const id = z.uuid().parse(formData.get("id"));
+  const executionMode = parseTokenExecutionMode(formData.get("executionMode"));
+  await updateApiTokenPolicy(session.user.id, id, { executionMode });
+  revalidatePath("/settings");
+}
+
 export async function revokeTokenAction(formData: FormData) {
   const session = await auth();
   if (!session?.user) throw new AppError("请先登录");

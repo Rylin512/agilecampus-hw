@@ -23,6 +23,8 @@ export type TokenPolicyInput = {
 export type ApiTokenPolicy = {
   tokenId: string;
   userId: string;
+  /** 令牌名称：提案上的来源名取它（「<令牌名称> via MCP」） */
+  tokenName: string;
   executionMode: TokenExecutionMode;
   scopes: TokenScope[];
 };
@@ -117,6 +119,7 @@ async function lookupApiToken(rawToken: string): Promise<ApiTokenPolicy | null> 
     .select({
       id: apiTokens.id,
       userId: apiTokens.userId,
+      name: apiTokens.name,
       revokedAt: apiTokens.revokedAt,
       executionMode: apiTokens.executionMode,
       scopes: apiTokens.scopes,
@@ -129,6 +132,7 @@ async function lookupApiToken(rawToken: string): Promise<ApiTokenPolicy | null> 
   return {
     tokenId: row.id,
     userId: row.userId,
+    tokenName: row.name,
     executionMode: readStoredMode(row.executionMode),
     scopes: readStoredScopes(row.scopes),
   };

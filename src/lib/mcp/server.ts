@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -8,7 +7,7 @@ import { authenticateBearerWithPolicy } from "@/lib/agent-auth";
 import { getPlatformAction } from "@/lib/agent/platform-actions";
 import { assertSameOrigin } from "@/lib/documents/http";
 import { AppError, ForbiddenError } from "@/lib/errors";
-import { getProjectForUser, validateDateRange } from "@/lib/project";
+import { getProjectDetail, getProjectForUser, listMyProjects, validateDateRange } from "@/lib/project";
 import { submitProposal } from "@/lib/proposals/bridge";
 import {
   TOKEN_SCOPES,
@@ -17,16 +16,20 @@ import {
   type SubmitProposalInput,
 } from "@/lib/proposals/types";
 import { getResourceUsageDetail } from "@/lib/resource";
-import { getTaskDetail, requireTaskWrite } from "@/lib/task";
+import { getTaskDetail, listProjectTasks, requireTaskWrite } from "@/lib/task";
 import { getTeamMembership } from "@/lib/team";
 import {
+  MCP_CAPABILITIES,
   MCP_SERVER_INSTRUCTIONS,
   MCP_SERVER_NAME,
   MCP_SERVER_TITLE,
   MCP_SERVER_VERSION,
   blockedMessage,
   effectFor,
+  getMcpPrompt,
+  listMcpPrompts,
   listMcpTools,
+  promptMessages,
   toolNameToAction,
   type TokenPolicy,
 } from "./catalog";
@@ -35,11 +38,12 @@ import {
  * 原生 MCP 网关（Streamable HTTP 传输，JSON-RPC 2.0）。
  *
  * - 只做「无状态 JSON 响应」这一种传输形态：每个 POST 就是一次请求 / 一条通知，
- *   不开服务端推送的 SSE 流（GET 返回 405）。会话只用来记住 initialize 里报的客户端名，
- *   好让提案上显示「Claude Code via MCP」这类可读的来源；丢了也不影响调用。
+ *   不开服务端推送的 SSE 流（GET 返回 405），也不签发会话——每次调用凭令牌自带身份与治理策略，
+ *   任何一个实例都能处理任何一个请求。
  * - 治理分流在这里落地：只读动作直接执行；写动作看令牌的执行模式——
  *   幽灵审阅一律经 GHOST_ADAPTERS 转成提案并交给 submitProposal()，不碰任何写入口；
  *   直接写入才走平台动作本身。外部 Agent 与站内助手共用同一份业务规则。
+ * - 除工具外还开放两类内容：resources（项目快照）与 prompts（内置工作流）。
  */
 
 // ------------------------------------------------------------------ JSON-RPC 基础
@@ -93,39 +97,7 @@ class EarlyResponse {
   }
 }
 
-// ------------------------------------------------------------------ 会话与协议版本
-
-// 会话只存客户端名，短 TTL + 上限，防被恶意客户端撑爆内存
-const SESSION_TTL_MS = 30 * 60_000;
-const SESSION_MAX = 2000;
-
-type ClientSession = { clientName: string; expiresAt: number };
-
-const sessions = new Map<string, ClientSession>();
-
-function openSession(clientName: string): string {
-  if (sessions.size >= SESSION_MAX) {
-    const now = Date.now();
-    for (const [id, s] of sessions) {
-      if (s.expiresAt <= now) sessions.delete(id);
-    }
-    if (sessions.size >= SESSION_MAX) sessions.delete(sessions.keys().next().value as string);
-  }
-  const id = randomUUID();
-  sessions.set(id, { clientName, expiresAt: Date.now() + SESSION_TTL_MS });
-  return id;
-}
-
-function peekSession(id: string | null): ClientSession | undefined {
-  if (!id) return undefined;
-  const session = sessions.get(id);
-  if (!session || session.expiresAt <= Date.now()) {
-    if (session) sessions.delete(id);
-    return undefined;
-  }
-  session.expiresAt = Date.now() + SESSION_TTL_MS;
-  return session;
-}
+// ------------------------------------------------------------------ 协议版本
 
 // 支持的协议版本。客户端请求的版本在表内就原样回，否则回最新的那个。
 // 不声明 2025-11-25：没有逐条核对过那一版新增的要求，不冒领。
@@ -138,7 +110,7 @@ const LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];
 export type McpCaller = {
   userId: string;
   policy: TokenPolicy;
-  /** 提案上显示的来源名，如「Claude Code via MCP」 */
+  /** 提案上显示的来源名：「<令牌名称> via MCP」，沙盒则为「幽灵试跑沙盒」 */
   agentLabel: string;
   /** mcp：外部 MCP 客户端；sandbox：设置页的幽灵试跑沙盒 */
   channel: "mcp" | "sandbox";
@@ -149,7 +121,6 @@ export type CallMeta = {
   projectId?: string;
   groupId?: string;
   reason?: string;
-  agentLabel?: string;
 };
 
 export type ToolRunOutcome =
@@ -257,19 +228,39 @@ function operationSummary(op: ProposalOperation): string {
   }
 }
 
+const PROPOSAL_STATUS_TEXT: Record<ProposalView["status"], string> = {
+  pending: "待审",
+  committed: "已落库",
+  rejected: "已拒绝",
+  rolled_back: "已回滚",
+  expired: "已过期",
+};
+
+/**
+ * 幽灵回执：不等人拍板，立刻把「提案已受理」回给调用方。
+ * structuredContent 顶层就是回执本体（applied / proposalId / status），
+ * 完整提案随附在 proposal 里，方便调用方原样转述；status 以后由提案服务异步更新，
+ * 调用方想知道后续结果要凭 proposalId 另查，不要指望这份回执会变。
+ */
 function proposalResult(proposal: ProposalView): CallToolResult {
   const operations = proposal.operations.map(operationSummary).join("、");
   const text = [
     "已提交待审提案，尚未写入（幽灵审阅模式，applied=false）。",
+    `提案 ID：${proposal.id}（状态：${proposal.status}，${PROPOSAL_STATUS_TEXT[proposal.status]}）`,
     `提案：${proposal.title}`,
     `操作：${operations}`,
     `护栏：${proposal.guardrailReport.scoreText}`,
-    `提案 ID：${proposal.id}`,
     "需人类在看板幽灵卡或群聊确认卡上拍板（commit / reject）后才生效。请如实转告用户：已提交待审，尚未生效。",
   ].join("\n");
   return {
     content: [{ type: "text", text }],
-    structuredContent: { applied: false, mode: "ghost_review", proposal },
+    structuredContent: {
+      applied: false,
+      mode: "ghost_review",
+      proposalId: proposal.id,
+      status: proposal.status,
+      proposal,
+    },
   };
 }
 
@@ -595,7 +586,6 @@ const callMetaSchema = z.object({
   projectId: z.uuid().optional(),
   groupId: z.uuid().optional(),
   reason: z.string().trim().min(1).max(500).optional(),
-  agentLabel: z.string().trim().min(1).max(64).optional(),
 });
 
 const callParamsSchema = z.object({
@@ -611,14 +601,13 @@ export function parseCallMeta(raw: unknown): CallMeta {
   return meta.data;
 }
 
-// 模型只能填工具的 arguments，填不了 JSON-RPC 的 params._meta，所以幽灵工具的入参 schema 里也列了 _meta
-// （catalog.ts 的 GHOST_META_SCHEMA）。这里只认动机与归属，不认 agentLabel：提案卡上的来源名是给人
-// 判断「谁在提」用的，只许持令牌的程序经 params._meta 改写，不许被提示注入的模型随手换掉。
-const inlineMetaSchema = callMetaSchema.pick({ reason: true, projectId: true, groupId: true });
-
 /**
  * 从工具入参里摘出 _meta 并并入显式的 _meta（同名字段以 params._meta 为准），
  * 其余字段才交给动作自己的 schema 校验。不合法按协议层参数错误抛出。
+ *
+ * MCP 客户端里模型只能填工具的 arguments，填不了 JSON-RPC 的 params._meta，
+ * 所以幽灵工具的入参 schema 里也列了 _meta（catalog.ts 的 GHOST_META_SCHEMA）。
+ * 这里认的只有动机与归属：提案上的来源名一律是「<令牌名称> via MCP」，不由入参决定。
  */
 export function splitInlineMeta(
   args: Record<string, unknown> | undefined,
@@ -626,7 +615,7 @@ export function splitInlineMeta(
 ): { toolArgs: Record<string, unknown>; meta: CallMeta } {
   const { _meta: inline, ...toolArgs } = args ?? {};
   if (inline === undefined) return { toolArgs, meta };
-  const parsed = inlineMetaSchema.safeParse(inline);
+  const parsed = callMetaSchema.safeParse(inline);
   if (!parsed.success) throw new RpcError(INVALID_PARAMS, `arguments._meta 无效：${issueText(parsed.error)}`);
   return {
     toolArgs,
@@ -634,54 +623,100 @@ export function splitInlineMeta(
       projectId: meta.projectId ?? parsed.data.projectId,
       groupId: meta.groupId ?? parsed.data.groupId,
       reason: meta.reason ?? parsed.data.reason,
-      ...(meta.agentLabel !== undefined && { agentLabel: meta.agentLabel }),
     },
   };
 }
 
-// clientInfo.name 多是 kebab-case（claude-code、cursor-vscode）：纯小写 ASCII 的才做首字母大写，其余原样
-function prettyClientName(name: string): string {
-  const trimmed = name.trim();
-  if (!/^[a-z0-9]+(?:[ _-][a-z0-9]+)*$/.test(trimmed)) return trimmed;
-  return trimmed
-    .split(/[ _-]+/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
-}
+const SANDBOX_AGENT_LABEL = "幽灵试跑沙盒";
 
-const DEFAULT_AGENT_LABEL = "外部 Agent via MCP";
-
-function callerFromAuth(
-  auth: ApiTokenPolicy,
-  session: ClientSession | undefined,
-  channel: McpCaller["channel"],
-): McpCaller {
-  const base =
-    channel === "sandbox"
-      ? "幽灵试跑沙盒"
-      : session?.clientName
-        ? `${prettyClientName(session.clientName)} via MCP`
-        : DEFAULT_AGENT_LABEL;
+function callerFromAuth(auth: ApiTokenPolicy, channel: McpCaller["channel"]): McpCaller {
   return {
     userId: auth.userId,
     policy:
       channel === "sandbox"
         ? { executionMode: "ghost_review", scopes: TOKEN_SCOPES }
         : { executionMode: auth.executionMode, scopes: auth.scopes },
-    // agentLabel 上限 64（与 callMetaSchema 一致），客户端名再长也截住
-    agentLabel: base.length > 64 ? base.slice(0, 64) : base,
+    agentLabel: channel === "sandbox" ? SANDBOX_AGENT_LABEL : `${auth.tokenName} via MCP`,
     channel,
   };
 }
 
 type RpcRequest = { id: JsonRpcId | undefined; method: string; params?: unknown };
 
+// ------------------------------------------------------------------ resources：项目快照
+
+const projectResourceUri = (projectId: string) => `agilecampus://project/${projectId}`;
+
+/** 只认 agilecampus://project/<uuid> 这一种；其余一律 null */
+function projectIdOfResource(uri: string): string | null {
+  const match = /^agilecampus:\/\/project\/([^/?#]+)$/.exec(uri);
+  if (!match || !z.uuid().safeParse(match[1]).success) return null;
+  return match[1];
+}
+
+const readResourceParams = z.object({ uri: z.string().min(1) });
+
+// 项目快照里最多带多少条未完成任务：够还原「现在在忙什么」，又不至于把一次读取撑成整库导出
+const SNAPSHOT_OPEN_TASK_LIMIT = 30;
+
+async function projectSnapshot(userId: string, projectId: string) {
+  const detail = await getProjectDetail(userId, projectId);
+  const { project } = detail;
+  const openTasks = (await listProjectTasks(userId, projectId))
+    .filter((t) => t.status !== "done")
+    .sort((a, b) => (a.dueDate ?? "~").localeCompare(b.dueDate ?? "~"))
+    .slice(0, SNAPSHOT_OPEN_TASK_LIMIT)
+    .map((t) => ({
+      id: t.id,
+      title: t.title,
+      status: t.status,
+      priority: t.priority,
+      dueDate: t.dueDate,
+      assigneeName: t.assigneeName,
+      ...(t.parentTaskId && { parentTaskId: t.parentTaskId }),
+    }));
+
+  return {
+    project: {
+      id: project.id,
+      name: project.name,
+      description: project.description,
+      status: project.status,
+      startDate: project.startDate,
+      endDate: project.endDate,
+      teamId: project.teamId,
+    },
+    myRole: detail.role,
+    taskTotal: detail.taskTotal,
+    byStatus: detail.byStatus,
+    milestones: detail.milestones.map((m) => ({
+      id: m.id,
+      title: m.title,
+      targetDate: m.targetDate,
+      status: m.status,
+    })),
+    openTasks,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+// ------------------------------------------------------------------ prompts：内置工作流
+
+const promptGetParams = z.object({ name: z.string().min(1) });
+
+/** resources / prompts 都是只读内容：与只读工具一样，要有 read 权限域 */
+function requireReadScope(caller: McpCaller) {
+  if (!caller.policy.scopes.includes("read")) {
+    throw new RpcError(INVALID_PARAMS, "令牌缺少权限域「读取」（read），无权读取资源与提示词");
+  }
+}
+
 /** 分发一条请求。通知返回 null；协议层错误以 RpcError 抛出。 */
 async function dispatch(
   caller: McpCaller,
   request: RpcRequest,
   tag: string,
-): Promise<{ result: unknown; sessionId?: string } | null> {
+): Promise<{ result: unknown } | null> {
   const isNotification = request.id === undefined;
 
   switch (request.method) {
@@ -689,16 +724,13 @@ async function dispatch(
       const parsed = initializeParams.safeParse(request.params ?? {});
       if (!parsed.success) throw new RpcError(INVALID_PARAMS, `initialize 参数无效：${issueText(parsed.error)}`);
       const requested = parsed.data.protocolVersion;
-      const clientName = parsed.data.clientInfo?.name ?? "";
-      const sessionId = clientName ? openSession(clientName) : undefined;
       return {
-        sessionId,
         result: {
           protocolVersion:
             requested && (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
               ? requested
               : LATEST_PROTOCOL_VERSION,
-          capabilities: { tools: { listChanged: false } },
+          capabilities: MCP_CAPABILITIES,
           serverInfo: { name: MCP_SERVER_NAME, title: MCP_SERVER_TITLE, version: MCP_SERVER_VERSION },
           instructions: MCP_SERVER_INSTRUCTIONS,
         },
@@ -719,12 +751,7 @@ async function dispatch(
       // 没带 id 的通知型 tools/call 不该白跑一趟写操作
       if (isNotification) return null;
       try {
-        const outcome = await runToolCall(
-          { ...caller, agentLabel: meta.agentLabel ?? caller.agentLabel },
-          parsed.data.name,
-          parsed.data.arguments,
-          meta,
-        );
+        const outcome = await runToolCall(caller, parsed.data.name, parsed.data.arguments, meta);
         if (outcome.kind === "denied") return { result: toolError(outcome.message) };
         if (outcome.kind === "proposal") return { result: proposalResult(outcome.proposal) };
         return { result: directResult(outcome.data) };
@@ -732,6 +759,70 @@ async function dispatch(
         if (e instanceof RpcError) throw e;
         return { result: toolFailure(e, tag) };
       }
+    }
+
+    case "resources/list": {
+      if (isNotification) return null;
+      requireReadScope(caller);
+      const mine = await listMyProjects(caller.userId);
+      return {
+        result: {
+          resources: mine.map((p) => ({
+            uri: projectResourceUri(p.id),
+            name: p.name,
+            description: `项目快照 · ${p.teamName} · ${
+              p.status === "active" ? "进行中" : "已归档"
+            } · 任务 ${p.taskTotal}，已完成 ${p.doneCount}`,
+            mimeType: "application/json",
+          })),
+        },
+      };
+    }
+
+    case "resources/read": {
+      if (isNotification) return null;
+      requireReadScope(caller);
+      const parsed = readResourceParams.safeParse(request.params ?? {});
+      if (!parsed.success) {
+        throw new RpcError(INVALID_PARAMS, `resources/read 参数无效：${issueText(parsed.error)}`);
+      }
+      const projectId = projectIdOfResource(parsed.data.uri);
+      if (!projectId) throw new RpcError(INVALID_PARAMS, `资源 URI 无效：${parsed.data.uri}`);
+      let snapshot: Awaited<ReturnType<typeof projectSnapshot>>;
+      try {
+        snapshot = await projectSnapshot(caller.userId, projectId);
+      } catch (e) {
+        // 无权访问与不存在回同一句话：不向外部 Agent 泄露项目是否存在
+        if (e instanceof ForbiddenError) throw new RpcError(INVALID_PARAMS, "无权读取该项目，或项目不存在");
+        throw e;
+      }
+      return {
+        result: {
+          contents: [
+            { uri: parsed.data.uri, mimeType: "application/json", text: JSON.stringify(snapshot, null, 2) },
+          ],
+        },
+      };
+    }
+
+    case "prompts/list": {
+      if (isNotification) return null;
+      requireReadScope(caller);
+      return { result: { prompts: listMcpPrompts() } };
+    }
+
+    case "prompts/get": {
+      if (isNotification) return null;
+      requireReadScope(caller);
+      const parsed = promptGetParams.safeParse(request.params ?? {});
+      if (!parsed.success) {
+        throw new RpcError(INVALID_PARAMS, `prompts/get 参数无效：${issueText(parsed.error)}`);
+      }
+      const messages = promptMessages(parsed.data.name);
+      if (messages.length === 0) throw new RpcError(INVALID_PARAMS, `未知的提示词：${parsed.data.name}`);
+      return {
+        result: { description: getMcpPrompt(parsed.data.name)?.description, messages },
+      };
     }
 
     default:
@@ -825,18 +916,16 @@ export async function handleMcpPost(req: Request): Promise<Response> {
     if (unsupported) return unsupported.response;
   }
 
-  const caller = callerFromAuth(auth, peekSession(req.headers.get("mcp-session-id")), "mcp");
+  const caller = callerFromAuth(auth, "mcp");
   try {
     const handled = await dispatch(caller, request, TAG);
     // 通知不回包：202 Accepted，无响应体
     if (!handled) return new Response(null, { status: 202 });
-    return jsonResponse(rpcResult(request.id ?? null, handled.result), 200, {
-      ...(handled.sessionId ? { "mcp-session-id": handled.sessionId } : {}),
-    });
+    return jsonResponse(rpcResult(request.id ?? null, handled.result));
   } catch (e) {
-    if (e instanceof RpcError) return jsonResponse(rpcError(request.id ?? null, e.code, e.message, e.data), 200);
+    if (e instanceof RpcError) return jsonResponse(rpcError(request.id ?? null, e.code, e.message, e.data));
     console.error(TAG, e);
-    return jsonResponse(rpcError(request.id ?? null, INTERNAL_ERROR, "Internal error"), 200);
+    return jsonResponse(rpcError(request.id ?? null, INTERNAL_ERROR, "Internal error"));
   }
 }
 
@@ -845,19 +934,19 @@ export function handleMcpGet(): Response {
   return new Response(null, { status: 405, headers: { allow: "POST, DELETE" } });
 }
 
-/** DELETE /api/mcp：客户端关闭会话时调用。同样要验令牌；没有会话也幂等返回 200 */
+/**
+ * DELETE /api/mcp：客户端收工时会调它来结束会话。本网关无状态、没有会话可结束，
+ * 验过令牌就幂等返回 200——不验的话这里会成一个探测令牌是否有效的旁路。
+ */
 export async function handleMcpDelete(req: Request): Promise<Response> {
   if (!(await authenticateBearerWithPolicy(req))) return unauthorizedResponse();
-  const id = req.headers.get("mcp-session-id");
-  if (id) sessions.delete(id);
   return new Response(null, { status: 200 });
 }
 
 /** 设置页沙盒用的调用者：本人身份，幽灵审阅 + 全部权限域（预览不受某个令牌的授权范围限制） */
 export function sandboxCaller(userId: string): McpCaller {
   return callerFromAuth(
-    { tokenId: "", userId, executionMode: "ghost_review", scopes: [...TOKEN_SCOPES] },
-    undefined,
+    { tokenId: "", userId, tokenName: "", executionMode: "ghost_review", scopes: [...TOKEN_SCOPES] },
     "sandbox",
   );
 }

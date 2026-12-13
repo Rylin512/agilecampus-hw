@@ -51,9 +51,18 @@ Cursor / Cline 等客户端的通用配置（地址与请求头）：
   - `direct`：写工具立即生效。
 - **权限域**：`read`、`task:write`、`resource:write`、`library:write`、`destructive`。删除 / 解散 / 清空类动作，以及团队管理、群聊、审批这类未单列的写操作，都算高危，须显式勾选 `destructive`。
 
-**幽灵审阅下的汇报纪律**：写工具返回 `structuredContent.applied = false` 和一条 `proposal`。这表示「已提交待审，尚未生效」——必须这样如实告诉用户，**不得说已创建、已完成、已写入**。可以提醒用户去项目看板或群聊里拍板。
+**幽灵审阅下的汇报纪律**：写工具立刻返回一份回执——`structuredContent` 顶层是 `applied = false`、`proposalId`、`status`，并随附完整的 `proposal`。这表示「已提交待审，尚未生效」——必须这样如实告诉用户，**不得说已创建、已完成、已写入**。可以提醒用户去项目看板或群聊里拍板。回执里的 `status` 是提交那一刻的状态，之后是否落库要凭 `proposalId` 另查。
+
+提案上显示的来源名是「<令牌名称> via MCP」，取自用户给令牌起的名字，不由调用方指定。
 
 删除 / 解散类动作在幽灵审阅令牌下永不执行；遇到「该动作无法转成待审提案」的提示，如实转告用户，让他决定是否把令牌改成直接写入，不要改走 REST 去绕过。
+
+### 资源与提示词（resources / prompts）
+
+除工具外，网关还开放两类只读内容，都需要令牌带 `read` 权限域：
+
+- **项目快照**：`resources/list` 列出用户能访问的项目，URI 形如 `agilecampus://project/<projectId>`；`resources/read` 返回一段 JSON——项目基本信息、我在项目里的角色、任务状态计数、里程碑、未完成任务（最多 30 条，按截止日排序）。想快速了解一个项目的全貌，读它比连调几个工具省事。
+- **内置工作流**：`prompts/list` 列出内置技能（`weekly-report` 周报、`task-breakdown` 任务拆解、`risk-scan` 风险扫描、`meeting-minutes` 会议纪要、`project-retro` 项目复盘）；`prompts/get` 取正文。正文开头附了一段「站内工具 → MCP 工具」的对照，照着把里面的工具名换成 MCP 工具再用；其中生成文档一类的步骤在 MCP 里没有对应工具，成稿直接以文字交付。
 
 ### `_meta`：给提案补动机与归属
 
@@ -70,7 +79,7 @@ Cursor / Cline 等客户端的通用配置（地址与请求头）：
 
 ### 不经 MCP 客户端直接调用
 
-端点是标准 MCP Streamable HTTP（JSON-RPC 2.0），支持 `initialize`、`tools/list`、`tools/call`：
+端点是标准 MCP Streamable HTTP（JSON-RPC 2.0），支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get`。网关无状态，不签发会话。
 
 ```bash
 curl -sS "$AGILECAMPUS_URL/api/mcp" -H "Authorization: Bearer $AGILECAMPUS_TOKEN" \
@@ -80,7 +89,7 @@ curl -sS "$AGILECAMPUS_URL/api/mcp" -H "Authorization: Bearer $AGILECAMPUS_TOKEN
 
 工具执行失败（越权、缺权限域、参数不合法）返回 `result.isError = true`，原因在 `result.content[0].text`；未知工具才是 JSON-RPC 错误（`-32602`）。
 
-自己拼 JSON-RPC 时，上面的 `_meta` 也可以写在 `params._meta`（与 `name`、`arguments` 平级），两处都有时以 `params._meta` 为准。来源名 `agentLabel` 只认这里——提案上显示「谁在提」，只许持令牌的程序改写。
+自己拼 JSON-RPC 时，上面的 `_meta` 也可以写在 `params._meta`（与 `name`、`arguments` 平级），两处都有时以 `params._meta` 为准。
 
 ## 前置配置
 
@@ -93,7 +102,7 @@ curl -sS "$AGILECAMPUS_URL/api/mcp" -H "Authorization: Bearer $AGILECAMPUS_TOKEN
 
 ## 方式二：REST（`/api/agent/*`）
 
-⚠️ 从这里往后的端点都直接写入、**不经幽灵审阅**，写操作立即生效。只在客户端不支持 MCP、或用户明确要求直接写入时使用；执行前向用户确认对象，删除类动作不可恢复。
+**注意**：从这里往后的端点都直接写入、**不经幽灵审阅**，写操作立即生效。只在客户端不支持 MCP、或用户明确要求直接写入时使用；执行前向用户确认对象，删除类动作不可恢复。
 
 ## 先读后写：自己查 id，别问用户要 uuid
 

@@ -4,12 +4,14 @@ import {
   getPlatformAction,
   type PlatformActionMeta,
 } from "@/lib/agent/platform-actions";
+import { BUILTIN_SKILLS } from "@/lib/agent/skill-builtins";
 import type { TokenExecutionMode, TokenScope } from "@/lib/proposals/types";
 
 /**
- * MCP 工具目录：把平台动作注册表（src/lib/agent/platform-actions.ts）映射成标准 MCP Tool 定义。
+ * MCP 目录：把平台动作注册表（src/lib/agent/platform-actions.ts）映射成标准 MCP Tool 定义，
+ * 并把内置工作流（src/lib/agent/skill-builtins.ts）映射成 MCP Prompt。
  *
- * 平台动作是唯一真相源——这里不另维护一份工具清单：
+ * 平台动作是工具的唯一真相源——这里不另维护一份工具清单：
  * - 工具名 = 动作名里的「.」换成「__」（点号在部分模型的函数名规范里非法）；
  * - inputSchema 由各动作的 zod 入参经 z.toJSONSchema() 自动生成（取输入侧视图：带默认值的字段可选）；
  * - 某个令牌能看到、能调用哪些工具，由动作元数据（access / domain / ghostCapable）
@@ -18,15 +20,23 @@ import type { TokenExecutionMode, TokenScope } from "@/lib/proposals/types";
 
 export const MCP_SERVER_NAME = "agilecampus";
 export const MCP_SERVER_TITLE = "AgileCampus 敏捷校园";
-export const MCP_SERVER_VERSION = "0.1.0";
+export const MCP_SERVER_VERSION = "0.2.0";
+
+/** initialize 里对外声明的能力：三类内容都不支持服务端推送变更 */
+export const MCP_CAPABILITIES = {
+  tools: { listChanged: false },
+  resources: { subscribe: false, listChanged: false },
+  prompts: { listChanged: false },
+} as const;
 
 export const MCP_SERVER_INSTRUCTIONS = [
   "AgileCampus（敏捷校园）是高校实验室与课程团队的项目管理平台。本网关把全平台动作暴露为 MCP 工具。",
   "工具名规则：平台动作名里的「.」写成「__」，例如 task.create → task__create、project.list → project__list。",
-  "先读后写：projectId / taskId 等一切 id 只能来自工具返回（project__list、task__list、task__get），不要臆造，也不要让用户去地址栏抄 uuid。",
+  "先读后写：projectId / taskId 等一切 id 只能来自工具返回（project__list、task__list、task__get）或项目快照，不要臆造，也不要让用户去地址栏抄 uuid。",
   "令牌治理：令牌分「幽灵审阅 / 直接写入」两种执行模式，并带权限域（read、task:write、resource:write、library:write、destructive）。tools/list 只列出本令牌可调用的工具。",
-  "幽灵审阅模式下，写工具不落库，只生成一条待人类在看板或群聊拍板的提案并原样返回（structuredContent.applied=false）。此时必须如实告诉用户「已提交待审，尚未生效」，不得说已完成、已写入。",
-  "幽灵审阅工具的入参里可带 _meta 对象（见各工具 inputSchema 里的 _meta）：reason（一句话动机，展示给拍板的人，建议每次写操作都带上）；projectId 仅 team__resource__end 生效，用来指定提案归属的项目；groupId 用来指定提案路由到本人在的哪个群聊，不填则按项目 / 团队自动匹配。",
+  "幽灵审阅模式下，写工具不落库，只生成一条待人类在看板或群聊拍板的提案，并立刻返回回执（structuredContent 里的 applied=false、proposalId、status）。此时必须如实告诉用户「已提交待审，尚未生效」，不得说已完成、已写入。",
+  "tools/call 的参数里可带 _meta 对象（见幽灵工具的 inputSchema）：reason（一句话动机，展示给拍板的人，建议每次写操作都带上）、projectId（仅 team__resource__end 生效，指定提案归属的项目）、groupId（指定提案路由到本人在的哪个群聊，不填则按项目 / 团队自动匹配）。",
+  "除工具外还有两类内容：resources/list 列出你能访问的项目快照（agilecampus://project/<projectId>，用 resources/read 读取进度、里程碑与未完成任务）；prompts/list 列出内置工作流（周报、任务拆解、风险扫描、会议纪要、项目复盘），用 prompts/get 取正文。",
 ].join("\n");
 
 // ------------------------------------------------------------------ 工具名
@@ -195,6 +205,36 @@ export function inputSchemaFor(action: string): Record<string, unknown> {
   return schema;
 }
 
+export type McpParam = {
+  name: string;
+  type: string;
+  required: boolean;
+  description?: string;
+};
+
+/** 工具入参的参数清单，取自 inputSchema：设置页的「参数预览」用，不另维护 */
+export function toolParamsOf(action: string): McpParam[] {
+  const schema = inputSchemaFor(action);
+  if (!isRecord(schema.properties)) return [];
+  const required = new Set(
+    Array.isArray(schema.required) ? schema.required.filter((value): value is string => typeof value === "string") : [],
+  );
+  return Object.entries(schema.properties).map(([name, raw]) => {
+    if (!isRecord(raw)) return { name, type: "any", required: required.has(name) };
+    const type = Array.isArray(raw.type)
+      ? raw.type.filter((t) => t !== "null").join(" | ") || "null"
+      : typeof raw.type === "string"
+        ? raw.type
+        : "any";
+    return {
+      name,
+      type,
+      required: required.has(name),
+      ...(typeof raw.description === "string" && { description: raw.description }),
+    };
+  });
+}
+
 export type McpToolDefinition = {
   name: string;
   title: string;
@@ -275,4 +315,34 @@ export function listMcpTools(policy: TokenPolicy): McpToolDefinition[] {
       },
     ];
   });
+}
+
+// ------------------------------------------------------------------ prompts：内置工作流
+
+export type McpPromptDefinition = { name: string; description: string };
+
+/** 内置工作流即 MCP Prompt：名字、说明原样取自 skill-builtins */
+export function listMcpPrompts(): McpPromptDefinition[] {
+  return BUILTIN_SKILLS.map(({ name, description }) => ({ name, description }));
+}
+
+export function getMcpPrompt(name: string) {
+  return BUILTIN_SKILLS.find((skill) => skill.name === name) ?? null;
+}
+
+// 内置工作流原写给站内助手，正文里引用的是站内工具名。经 MCP 使用时按下表换成 MCP 工具，
+// 没有对应物的（文档生成、技能读写）改成直接交付文字——免得外部 Agent 去调不存在的工具。
+const PROMPT_ADAPTER_NOTE = [
+  "使用说明：这份工作流原写给 AgileCampus 站内助手，正文里的工具名请按下面的对应关系换成 MCP 工具（工具名规则：动作名里的「.」写成「__」）。",
+  "- query_progress → 用 resources/read 读取项目快照 agilecampus://project/<projectId>，或调 project__list / task__list",
+  "- list_tasks → task__list；list_members → team__members__list；list_project_activity → project__comment__list；list_dependencies → task__get（前后置依赖）",
+  "- decompose_tasks、update_tasks → task__create、task__update（幽灵审阅令牌下只生成待审提案，必须如实告知用户「已提交待审，尚未生效」）",
+  "- create_file、save_file_to_task、read_skill：MCP 网关不提供文档生成与技能读写，成稿直接以文字交付",
+].join("\n");
+
+/** 取某条工作流的正文；未知名返回空数组 */
+export function promptMessages(name: string): Array<{ role: "user"; content: { type: "text"; text: string } }> {
+  const skill = getMcpPrompt(name);
+  if (!skill) return [];
+  return [{ role: "user", content: { type: "text", text: `${PROMPT_ADAPTER_NOTE}\n\n---\n\n${skill.instructions}` } }];
 }

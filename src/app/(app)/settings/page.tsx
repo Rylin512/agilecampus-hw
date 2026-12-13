@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/time";
 import { resolveUserTimeZone } from "@/lib/time-pref";
 import { listMyProjects } from "@/lib/project";
 import { listMyTasks } from "@/lib/task";
-import { ACCESS_LABELS, DOMAIN_LABELS, SCOPE_LABELS, listCatalog } from "@/lib/mcp/catalog";
+import { DOMAIN_LABELS, SCOPE_LABELS, listCatalog, toolParamsOf } from "@/lib/mcp/catalog";
 import { DEFAULT_TOKEN_SCOPES, TOKEN_SCOPES } from "@/lib/proposals/types";
 import { AgentHistorySetting } from "@/components/agent-history-setting";
 import { AssistantHistoryReset } from "@/components/assistant-history-reset";
@@ -93,7 +93,11 @@ export default async function SettingsPage({
     domain: entry.meta.domain,
     ghostCapable: entry.meta.ghostCapable,
     scope: entry.scope,
+    params: toolParamsOf(entry.action),
   }));
+
+  // 站点对外地址的兜底值；浏览器里一律以当前站点为准（见 mcp-hub.tsx 的 useSiteOrigin）
+  const siteUrl = process.env.AGILECAMPUS_URL ?? "";
 
   return (
     <main className="mx-auto max-w-5xl space-y-8 py-5 sm:py-8">
@@ -171,50 +175,23 @@ export default async function SettingsPage({
           tokens={tokens}
           scopeLabels={TOKEN_SCOPES.map((value) => ({ value, label: SCOPE_LABELS[value] }))}
           defaultScopes={[...DEFAULT_TOKEN_SCOPES]}
+          baseUrl={siteUrl}
         />
-
-        <section className="ac-card space-y-3 p-5">
-          <h3 className="font-display text-base font-semibold text-ink">
-            如何在 Claude Code 中使用
-          </h3>
-          <ol className="list-decimal space-y-1.5 pl-5 text-sm text-ink-soft">
-            <li>在上方生成令牌，复制明文（只显一次）。</li>
-            <li>
-              推荐用 MCP 接入：按下方「开放控制台」里的配置把令牌与本站地址交给 Claude Code，全平台动作就成了它的工具，
-              写操作受令牌的执行模式与权限域约束。
-            </li>
-            <li>
-              REST 端点{" "}
-              <code className="rounded bg-sunken px-1 py-0.5 font-mono text-xs">/api/agent/*</code>{" "}
-              继续可用（把令牌与本站地址配成{" "}
-              <code className="rounded bg-sunken px-1 py-0.5 font-mono text-xs">AGILECAMPUS_TOKEN</code>{" "}
-              与{" "}
-              <code className="ml-1 rounded bg-sunken px-1 py-0.5 font-mono text-xs">
-                AGILECAMPUS_URL
-              </code>
-              ）。注意它不经幽灵审阅，写操作会立即生效。契约见项目文档{" "}
-              <code className="ml-1 rounded bg-sunken px-1 py-0.5 font-mono text-xs">
-                docs/agent-api.md
-              </code>
-              。
-            </li>
-          </ol>
-        </section>
       </section>
 
       <section className="space-y-4">
         <div className="space-y-1">
           <h2 className="font-display text-lg font-semibold text-ink">开放控制台</h2>
           <p className="text-sm text-ink-soft">
-            把全平台动作以标准 MCP 工具开放给 Claude Code、Cursor 等外部智能体：写操作默认只变成一张待你拍板的幽灵提案，
+            把全平台动作以标准 MCP 工具开放给 Claude Code、Cursor、OpenCode 等外部智能体：写操作默认只变成一张待你拍板的幽灵提案，
             先看清楚它要做什么，再决定落不落库。
           </p>
         </div>
 
         <McpHub
-          baseUrl={process.env.AGILECAMPUS_URL ?? ""}
+          baseUrl={siteUrl}
           tools={tools}
-          labels={{ access: ACCESS_LABELS, domain: DOMAIN_LABELS, scope: SCOPE_LABELS }}
+          labels={{ domain: DOMAIN_LABELS, scope: SCOPE_LABELS }}
           projects={myProjects
             .filter((p) => p.status === "active")
             .map((p) => ({ id: p.id, name: p.name }))}
