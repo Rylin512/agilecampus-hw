@@ -434,6 +434,11 @@ curl -X POST "$AGILECAMPUS_URL/api/agent/actions" \
 | `project.comment.list/create/delete` | 项目留言板 |
 | `project.acceptance.request/complete/reopen` | 申请结题 / 直接结题 / 恢复进行中 |
 | `project.property.list/create/update/delete/reorder` | 项目自定义属性定义管理 |
+| `task.list` | 列项目下的任务，可按 `status` / `assigneeId` / `dueBefore`（`YYYY-MM-DD`）筛 |
+| `task.get` | 任务详情，含负责人、完成说明与前后置依赖 |
+| `task.create` | 新建任务（`projectId` + `title`，可选负责人、起止日、里程碑、优先级） |
+| `task.update` | 改任务（没给的字段不改，`null` 表示清空） |
+| `task.complete` | 标记完成并填写完成说明 |
 | `task.delete` | 删除任务（级联子任务与依赖） |
 | `task.plan.list/add/color/remove/clear` | 个人任务计划段 |
 | `task.comment.list/create/delete` | 任务留言 |
@@ -468,6 +473,25 @@ curl -X POST "$AGILECAMPUS_URL/api/agent/actions" \
 | `me.dashboardLayout.get/set`、`me.railLayout.get/set`、`me.railCollapsed.get/set` | 工作台与常驻栏布局偏好 |
 
 动作层的权限口径与网页完全一致：令牌只代表令牌主人，所有 lib 层校验照常执行，越权返回 `403`。
+
+**动作元数据**
+
+每个动作带三项治理元数据，`GET /api/agent/actions` 会一并返回：
+
+- `access`：`read`（只读）/ `write`（写入）/ `destructive`（高危）。未显式标注的按动作名推断（`list`、`get`、`overview` 等为只读；`delete`、`dissolve`、`clear` 等为高危）。
+- `domain`：业务域（`team` / `project` / `task` / `resource` / `library` / `message` / `approval` / `me`）。
+- `ghostCapable`：能否转成待审提案。目前有四个：`task.create`、`task.update`、`task.complete`、`team.resource.end`。
+
+## MCP 网关（`POST /api/mcp`）
+
+同一份动作注册表还会映射成标准 MCP 工具（工具名是动作名里的 `.` 换成 `__`），经 MCP Streamable HTTP 提供给外部智能体。除工具外还开放两类只读内容：`resources/list` + `resources/read` 提供项目快照（进度、里程碑、未完成任务表），`prompts/list` + `prompts/get` 提供内置工作流。
+
+**这一步的写操作受令牌治理约束**，而本页上方的 `/api/agent/*` REST 端点不受约束：
+
+- 令牌带执行模式：`ghost_review`（新令牌默认）/ `direct`。
+- 令牌带权限域：`read`、`task:write`、`resource:write`、`library:write`、`destructive`。删除 / 解散 / 清空类动作，以及团队管理、群聊、审批、个人设置这类未单列写域的动作，都要求 `destructive`。
+- `ghost_review` 下，可转提案的写动作**不落库**，只生成一条待人类在看板或群聊拍板的提案，并立刻返回回执（`applied=false`、`proposalId`、`status`）；高危动作永不执行。`direct` 下写动作立即生效，与本页 REST 端点行为一致。
+- 提案上的来源名是「<令牌名称> via MCP」。
 
 ## 响应与错误
 
