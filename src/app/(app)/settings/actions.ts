@@ -17,7 +17,15 @@ import {
   updateUserProfile,
   updateUserTimeZone,
 } from "@/lib/user";
-import { createApiToken, deleteApiToken, revokeApiToken } from "@/lib/api-token";
+import {
+  createApiToken,
+  deleteApiToken,
+  normalizeTokenScopes,
+  parseTokenExecutionMode,
+  revokeApiToken,
+  updateApiTokenPolicy,
+} from "@/lib/api-token";
+import { DEFAULT_TOKEN_SCOPES, type TokenExecutionMode, type TokenScope } from "@/lib/proposals/types";
 import {
   CONTEXT_MAX_LENGTH,
   createPersonalContext,
@@ -209,6 +217,24 @@ export type CreateTokenState =
 
 const nameSchema = z.string().trim().min(1, "请填写令牌名称").max(64, "名称过长");
 
+// 表单里的治理策略：执行模式（单选）+ 权限域（多选）。两个控件都没出现时回落到新令牌的缺省
+// （幽灵审阅 + 默认权限域）；出现了就按表单为准，一个权限域都不给会被 lib 拒掉。
+function tokenPolicyFromForm(formData: FormData): {
+  executionMode: TokenExecutionMode;
+  scopes: TokenScope[];
+} {
+  const rawMode = formData.get("executionMode");
+  const executionMode = rawMode === null ? "ghost_review" : parseTokenExecutionMode(rawMode);
+
+  const rawScopes = formData.getAll("scopes");
+  const scopes =
+    rawScopes.length === 0 && rawMode === null
+      ? [...DEFAULT_TOKEN_SCOPES]
+      : normalizeTokenScopes(rawScopes);
+  if (scopes.length === 0) throw new AppError("至少选择一个权限域");
+  return { executionMode, scopes };
+}
+
 // 生成结果：成功回传明文 token（只此一次），失败回传 error。
 export async function createTokenAction(
   _prev: CreateTokenState,
@@ -221,9 +247,36 @@ export async function createTokenAction(
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   try {
-    const { token, name } = await createApiToken(session.user.id, parsed.data);
+    const { token, name } = await createApiToken(
+      session.user.id,
+      parsed.data,
+      tokenPolicyFromForm(formData),
+    );
     revalidatePath("/settings");
     return { token, name };
+  } catch (e) {
+    if (e instanceof AppError) return { error: e.message };
+    throw e;
+  }
+}
+
+export type TokenPolicyState = { ok: true } | { error: string } | null;
+
+// 调整某条生效中令牌的执行模式 / 权限域。令牌归属与「是否已撤销」由 lib 的更新条件兜底。
+export async function updateTokenPolicyAction(
+  _prev: TokenPolicyState,
+  formData: FormData,
+): Promise<TokenPolicyState> {
+  const session = await auth();
+  if (!session?.user) return { error: "请先登录" };
+
+  const id = z.uuid().safeParse(formData.get("id"));
+  if (!id.success) return { error: "令牌不存在" };
+
+  try {
+    await updateApiTokenPolicy(session.user.id, id.data, tokenPolicyFromForm(formData));
+    revalidatePath("/settings");
+    return { ok: true };
   } catch (e) {
     if (e instanceof AppError) return { error: e.message };
     throw e;

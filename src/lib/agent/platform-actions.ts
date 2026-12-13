@@ -55,7 +55,14 @@ import {
   listProjectBoardComments,
   listTaskComments,
 } from "@/lib/comment";
-import { deleteTask } from "@/lib/task";
+import {
+  createTask,
+  deleteTask,
+  getTaskDetail,
+  listProjectTasks,
+  listTaskLinks,
+  updateTask,
+} from "@/lib/task";
 import {
   addTaskPlanSegment,
   clearTaskPlan,
@@ -136,21 +143,51 @@ import type { DashboardLayoutDoc } from "@/lib/dashboard-layout";
 
 type ActionRun = (userId: string, input: unknown) => Promise<unknown>;
 
+/**
+ * 动作访问级别 —— 令牌权限域校验与幽灵审阅分流都按它判。
+ * - read：不改任何业务数据（查、列、读正文）
+ * - write：改数据且可改回来（建、改、上传、恢复版本）
+ * - destructive：删除 / 解散 / 移出 / 清空类，做了就收不回
+ */
+export type PlatformAccess = "read" | "write" | "destructive";
+
+/** 动作治理元数据：MCP 网关据此算权限域、工具可见性与「直写还是转提案」 */
+export type PlatformActionMeta = {
+  access: PlatformAccess;
+  /** 业务域，供目录分组与权限域映射；缺省取动作名首段，team.resource.* 归 resource */
+  domain: string;
+  /** 幽灵审阅令牌下可转成待审提案，而不直接落库 */
+  ghostCapable: boolean;
+};
+
+/** define() 上允许显式标注的部分；没标的项按动作名推断 */
+type PlatformActionMetaInput = Partial<PlatformActionMeta>;
+
+type PlatformActionDefInput = {
+  description: string;
+  input: z.ZodType;
+  run: ActionRun;
+  meta: PlatformActionMetaInput;
+};
+
 export type PlatformActionDef = {
   description: string;
   input: z.ZodType;
   run: ActionRun;
+  meta: PlatformActionMeta;
 };
 
 function define<S extends z.ZodType>(
   description: string,
   input: S,
   run: (userId: string, input: z.infer<S>) => Promise<unknown>,
-): PlatformActionDef {
+  meta: PlatformActionMetaInput = {},
+): PlatformActionDefInput {
   return {
     description,
     input,
     run: (userId, raw) => run(userId, raw as z.infer<S>),
+    meta,
   };
 }
 
@@ -188,7 +225,7 @@ const libraryScopeSchema = {
 
 const labelColor = z.enum(["slate", "red", "amber", "green", "blue", "violet", "pink"]);
 
-export const PLATFORM_ACTIONS = {
+const RAW_PLATFORM_ACTIONS = {
   "team.list": define("列出我加入的团队及内容计数", z.object({}), async (userId) =>
     listMyTeams(userId),
   ),
@@ -225,7 +262,12 @@ export const PLATFORM_ACTIONS = {
   "team.members.list": define(
     "列出团队成员",
     z.object({ teamId: z.uuid() }),
-    async (_userId, input) => listTeamMembers(input.teamId),
+    // listTeamMembers 自身不校验访问权（见 lib/team.ts 的注释），这里必须先过成员资格，
+    // 否则持任意有效令牌就能列出别人的团队成员
+    async (userId, input) => {
+      await getTeamForMember(userId, input.teamId);
+      return listTeamMembers(input.teamId);
+    },
   ),
   "team.members.remove": define(
     "移除团队成员（管理员）",
@@ -316,6 +358,7 @@ export const PLATFORM_ACTIONS = {
     "结束进行中的资源占用",
     z.object({ usageId: z.uuid() }),
     async (userId, input) => endResourceUsage(userId, input.usageId),
+    { ghostCapable: true },
   ),
   "project.list": define(
     "列出项目（可按团队过滤）",
@@ -438,6 +481,127 @@ export const PLATFORM_ACTIONS = {
       return { reordered: input.orderedIds.length };
     },
   ),
+  // 读任务的两个动作同样补自 REST（GET /api/agent/projects/:id/tasks 与 /api/agent/tasks/:id）：
+  // 外部 Agent 只经 MCP 也要能「先读后写」拿到 taskId，否则改任务 / 填完成的工具无从下手。
+  "task.list": define(
+    "列出项目任务（可按状态、负责人、截止日筛选）",
+    z.object({
+      projectId: z.uuid(),
+      status: z.enum(["todo", "doing", "done"]).optional(),
+      assigneeId: z.uuid().optional(),
+      dueBefore: z.iso.date().optional(),
+    }),
+    async (userId, input) => {
+      let rows = await listProjectTasks(userId, input.projectId);
+      const { status, assigneeId, dueBefore } = input;
+      if (status) rows = rows.filter((t) => t.status === status);
+      if (assigneeId) rows = rows.filter((t) => t.assigneeId === assigneeId);
+      if (dueBefore) rows = rows.filter((t) => t.dueDate !== null && t.dueDate <= dueBefore);
+      return {
+        tasks: rows.map((t) => ({
+          id: t.id,
+          title: t.title,
+          description: t.description,
+          status: t.status,
+          priority: t.priority,
+          startDate: t.startDate,
+          dueDate: t.dueDate,
+          milestoneId: t.milestoneId,
+          parentTaskId: t.parentTaskId,
+          assigneeId: t.assigneeId,
+          assigneeName: t.assigneeName,
+          completionNote: t.completionNote,
+          requireApproval: t.requireApproval,
+          updatedAt: t.updatedAt,
+        })),
+      };
+    },
+  ),
+  "task.get": define(
+    "查看任务详情（含负责人、完成说明与前后置依赖）",
+    z.object({ taskId: z.uuid() }),
+    async (userId, input) => {
+      const [t, links] = await Promise.all([
+        getTaskDetail(userId, input.taskId),
+        listTaskLinks(userId, input.taskId),
+      ]);
+      return { ...t, predecessors: links.predecessors, successors: links.successors };
+    },
+  ),
+  // 三个核心任务动作原先只有 REST 路由（/api/agent/tasks、/tasks/:id、/tasks/complete），
+  // 这里补成平台动作，MCP 网关才能把它们映射成标准工具；三者均可转幽灵提案（ghostCapable）。
+  "task.create": define(
+    "新建任务",
+    z.object({
+      projectId: z.uuid(),
+      title: z.string().trim().min(1, "请填写任务标题").max(200, "标题最长 200 字"),
+      description: z.string().max(20000, "描述最长 20000 字").optional(),
+      assigneeId: z.uuid().optional(),
+      startDate: z.iso.date().optional(),
+      dueDate: z.iso.date().optional(),
+      milestoneId: z.uuid().optional(),
+      priority: z.enum(["low", "medium", "high"]).optional(),
+    }),
+    async (userId, input) => {
+      const { projectId, ...fields } = input;
+      const task = await createTask(userId, projectId, fields);
+      return { id: task.id, projectId: task.projectId, title: task.title, status: task.status };
+    },
+    { ghostCapable: true },
+  ),
+  "task.update": define(
+    "修改任务（没给的字段不改，null 表示清空）",
+    z
+      .object({
+        taskId: z.uuid(),
+        title: z.string().trim().min(1, "标题不能为空").max(200, "标题最长 200 字").optional(),
+        description: z.string().max(20000, "描述最长 20000 字").nullable().optional(),
+        assigneeId: z.uuid().nullable().optional(),
+        milestoneId: z.uuid().nullable().optional(),
+        startDate: z.iso.date().nullable().optional(),
+        dueDate: z.iso.date().nullable().optional(),
+        status: z.enum(["todo", "doing", "done"]).optional(),
+        priority: z.enum(["low", "medium", "high"]).optional(),
+        completionNote: z.string().max(20000, "完成说明最长 20000 字").nullable().optional(),
+      })
+      .refine((p) => Object.entries(p).some(([k, v]) => k !== "taskId" && v !== undefined), {
+        message: "至少提供一个待改字段",
+      }),
+    async (userId, input) => {
+      const { taskId, ...patch } = input;
+      const u = await updateTask(userId, taskId, patch);
+      return {
+        id: u.id,
+        projectId: u.projectId,
+        title: u.title,
+        description: u.description,
+        status: u.status,
+        priority: u.priority,
+        assigneeId: u.assigneeId,
+        milestoneId: u.milestoneId,
+        startDate: u.startDate,
+        dueDate: u.dueDate,
+        completionNote: u.completionNote,
+        updatedAt: u.updatedAt,
+      };
+    },
+    { ghostCapable: true },
+  ),
+  "task.complete": define(
+    "标记任务完成并填写完成说明",
+    z.object({
+      taskId: z.uuid(),
+      completionNote: z.string().trim().min(1, "请填写完成说明").max(20000, "完成说明最长 20000 字"),
+    }),
+    async (userId, input) => {
+      const task = await updateTask(userId, input.taskId, {
+        status: "done",
+        completionNote: input.completionNote,
+      });
+      return { id: task.id, title: task.title, status: task.status };
+    },
+    { ghostCapable: true },
+  ),
   "task.delete": define(
     "删除任务（级联子任务与依赖）",
     z.object({ taskId: z.uuid() }),
@@ -511,6 +675,8 @@ export const PLATFORM_ACTIONS = {
       );
       return { removed: true };
     },
+    // 计划段是本人的排期标记，删了再排即可，不按「删除」动词归高危
+    { access: "write" },
   ),
   "task.plan.clear": define(
     "清空任务的个人计划段",
@@ -519,6 +685,7 @@ export const PLATFORM_ACTIONS = {
       await clearTaskPlan(userId, input.taskId, input.projectId);
       return { cleared: true };
     },
+    { access: "write" },
   ),
   "task.comment.list": define(
     "列出任务留言",
@@ -816,10 +983,16 @@ export const PLATFORM_ACTIONS = {
     z.object({ limit: z.number().int().min(1).max(100).optional() }),
     async (userId, input) => listMySystemMessages(userId, input.limit ?? 30),
   ),
-  "message.system.read": define("标记系统消息全部已读", z.object({}), async (userId) => {
-    await markSystemMessagesRead(userId);
-    return { read: true };
-  }),
+  // 名字里带 read，实际是写（改已读状态）：显式标 access，别让动词推断把它算成只读
+  "message.system.read": define(
+    "标记系统消息全部已读",
+    z.object({}),
+    async (userId) => {
+      await markSystemMessagesRead(userId);
+      return { read: true };
+    },
+    { access: "write" },
+  ),
   "approval.pending": define(
     "列出待我处理的审批",
     z.object({ limit: z.number().int().min(1).max(100).optional() }),
@@ -908,6 +1081,8 @@ export const PLATFORM_ACTIONS = {
       });
       return { updated: true };
     },
+    // 改密码是账号级的高危动作：令牌一旦泄露，它就是接管账号的最后一步
+    { access: "destructive" },
   ),
   "me.context.list": define("列出我的个人上下文", z.object({}), async (userId) =>
     listMyPersonalContext(userId),
@@ -945,6 +1120,8 @@ export const PLATFORM_ACTIONS = {
       await deletePersonalContext(userId, input.id);
       return { deleted: input.id };
     },
+    // 一条本人记的备忘，删了重写即可，不按「删除」动词归高危
+    { access: "write" },
   ),
   "me.history.get": define("查看助手历史条数偏好", z.object({}), async (userId) => {
     const [row] = await db
@@ -995,14 +1172,76 @@ export const PLATFORM_ACTIONS = {
       return { collapsed: input.collapsed };
     },
   ),
-} satisfies Record<string, PlatformActionDef>;
+} satisfies Record<string, PlatformActionDefInput>;
+
+// 未显式标注的动作按名字推断访问级别：动作名末段就是动词。
+// 这两批动词按语义归只读 / 高危，其余一律算普通写入。名不副实的个别动作
+// （message.system.read、task.plan.remove / clear、me.context.delete、me.password）在上面显式标注。
+const READ_VERBS = new Set([
+  "list",
+  "get",
+  "overview",
+  "browse",
+  "search",
+  "read",
+  "pending",
+  "history",
+  "unread",
+  "conversations",
+  "open",
+]);
+const DESTRUCTIVE_VERBS = new Set(["delete", "dissolve", "remove", "kick", "clear", "reset"]);
+
+function inferAccess(actionName: string): PlatformAccess {
+  const verb = actionName.split(".").pop() ?? "";
+  if (DESTRUCTIVE_VERBS.has(verb)) return "destructive";
+  if (READ_VERBS.has(verb)) return "read";
+  return "write";
+}
+
+// 域取动作名首段；team.resource.* 是独立的「算力资源」域，不归在 team 下
+function inferDomain(actionName: string): string {
+  return actionName.startsWith("team.resource.") ? "resource" : actionName.split(".")[0];
+}
+
+function resolveActionMeta(
+  actionName: string,
+  meta: PlatformActionMetaInput,
+): PlatformActionMeta {
+  return {
+    access: meta.access ?? inferAccess(actionName),
+    domain: meta.domain ?? inferDomain(actionName),
+    ghostCapable: meta.ghostCapable ?? false,
+  };
+}
+
+// 把「显式标注 + 按名推断」合成完整元数据；键保持原样，PlatformActionName 仍是字面量联合
+function finalizeActions<T extends Record<string, PlatformActionDefInput>>(raw: T) {
+  return Object.fromEntries(
+    Object.entries(raw).map(([name, def]) => [
+      name,
+      { ...def, meta: resolveActionMeta(name, def.meta) },
+    ]),
+  ) as { [K in keyof T]: PlatformActionDef };
+}
+
+export const PLATFORM_ACTIONS = finalizeActions(RAW_PLATFORM_ACTIONS);
 
 export type PlatformActionName = keyof typeof PLATFORM_ACTIONS;
+
+export function getPlatformAction(action: string): PlatformActionDef | undefined {
+  return Object.hasOwn(PLATFORM_ACTIONS, action)
+    ? PLATFORM_ACTIONS[action as PlatformActionName]
+    : undefined;
+}
 
 export function listPlatformActions() {
   return Object.entries(PLATFORM_ACTIONS).map(([name, def]) => ({
     action: name,
     description: def.description,
+    access: def.meta.access,
+    domain: def.meta.domain,
+    ghostCapable: def.meta.ghostCapable,
   }));
 }
 
@@ -1011,7 +1250,7 @@ export async function runPlatformAction(
   action: string,
   input: unknown,
 ): Promise<unknown> {
-  const def = PLATFORM_ACTIONS[action as PlatformActionName] as PlatformActionDef | undefined;
+  const def = getPlatformAction(action);
   if (!def) throw new AppError(`未知操作：${action}`);
   const parsed = def.input.safeParse(input ?? {});
   if (!parsed.success) {
