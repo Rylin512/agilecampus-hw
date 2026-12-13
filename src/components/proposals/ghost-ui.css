@@ -1,0 +1,555 @@
+/* ============================================================================
+   成员 C：幽灵提案层双主题样式 · 极简克制风（Linear / Notion AI 质感）
+   严格作用域化 .ghost-*，绝不污染全局样式
+   兼容默认浅色 Soft UI 与暗夜玻璃 html[data-ui="glass"]
+   - 暗夜玻璃铁律：主强调色仅用香槟金 var(--color-champagne)，告警用淡珊瑚红，
+     严禁冰蓝与亮绿；外层容器/弹窗用 .glass-panel，内层可读卡片用 .glass-card-readable
+   ============================================================================ */
+
+/* —— 1. 关键帧动画 —— */
+@keyframes ghost-breathe {
+  0%,
+  100% {
+    opacity: 0.95;
+    box-shadow: 0 0 0 0 var(--ghost-pulse-ring, rgba(99, 102, 241, 0.36));
+  }
+  50% {
+    opacity: 0.55;
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+
+@keyframes ghost-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* —— 2. 看板顶部：盘古守望 Bot 紧凑状态条 —— */
+.ghost-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.875rem;
+  border-radius: 0.875rem;
+  background-color: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 10px -6px rgba(15, 23, 42, 0.08);
+  color: var(--color-ink);
+}
+
+html[data-ui="glass"] .ghost-status-bar {
+  border-radius: var(--radius-glass-button, 0.9375rem);
+  background-color: rgba(255, 255, 255, 0.045);
+  -webkit-backdrop-filter: blur(var(--blur-glass-soft, 24px)) saturate(150%);
+  backdrop-filter: blur(var(--blur-glass-soft, 24px)) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 8px 24px rgb(3 7 18 / 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  color: var(--color-glass-text, #ffffff);
+}
+
+.ghost-pulse-dot {
+  --ghost-pulse-ring: rgba(99, 102, 241, 0.36);
+  display: inline-block;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 999px;
+  background-color: var(--color-primary, #6366f1);
+  animation: ghost-breathe 2.6s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+html[data-ui="glass"] .ghost-pulse-dot {
+  --ghost-pulse-ring: rgba(228, 184, 99, 0.4);
+  background-color: var(--color-champagne, #e4b863);
+}
+
+.ghost-pulse-dot--idle {
+  animation: none;
+  opacity: 0.45;
+}
+
+/* —— 3. 看板轻盈“虚影”幽灵任务卡片 —— */
+.ghost-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1rem;
+  padding: 0.6875rem 0.75rem;
+  background-color: rgba(255, 255, 255, 0.84);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  border: 1px dashed rgba(99, 102, 241, 0.28);
+  box-shadow:
+    0 8px 22px -4px rgba(148, 163, 184, 0.22),
+    0 2px 6px -1px rgba(15, 23, 42, 0.05);
+  color: var(--color-ink);
+  animation: ghost-card-enter 0.24s var(--ease-glass, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  transition:
+    transform 0.24s var(--ease-glass, cubic-bezier(0.16, 1, 0.3, 1)),
+    background-color 0.24s var(--ease-glass, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color 0.24s var(--ease-glass, cubic-bezier(0.16, 1, 0.3, 1)),
+    box-shadow 0.24s var(--ease-glass, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity 0.24s ease,
+    max-height 0.28s ease,
+    padding 0.28s ease,
+    margin 0.28s ease;
+}
+
+.ghost-card:hover {
+  transform: translateY(-2.5px);
+  background-color: rgba(255, 255, 255, 0.96);
+  border-color: rgba(99, 102, 241, 0.56);
+  box-shadow:
+    0 16px 32px -12px rgba(99, 102, 241, 0.28),
+    0 6px 14px -4px rgba(148, 163, 184, 0.22);
+}
+
+.ghost-card--flagged {
+  border-color: rgba(239, 68, 68, 0.36);
+  background-color: rgba(255, 255, 255, 0.88);
+}
+
+.ghost-card--flagged:hover {
+  border-color: rgba(239, 68, 68, 0.62);
+}
+
+html[data-ui="glass"] .ghost-card {
+  border-radius: var(--radius-glass-button, 0.9375rem);
+  background-color: rgba(255, 255, 255, 0.045);
+  -webkit-backdrop-filter: blur(var(--blur-glass-readable, 8px));
+  backdrop-filter: blur(var(--blur-glass-readable, 8px));
+  border: 1px dashed rgba(228, 184, 99, 0.35);
+  box-shadow:
+    0 12px 28px -6px rgba(2, 6, 23, 0.48),
+    0 2px 8px -2px rgba(2, 6, 23, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: var(--color-glass-text, #ffffff);
+}
+
+html[data-ui="glass"] .ghost-card:hover {
+  transform: translateY(-2.5px);
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(228, 184, 99, 0.68);
+  box-shadow:
+    0 18px 40px -10px rgba(2, 6, 23, 0.64),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+html[data-ui="glass"] .ghost-card--flagged {
+  border-color: rgba(251, 113, 133, 0.44);
+  background-color: rgba(244, 63, 94, 0.055);
+}
+
+html[data-ui="glass"] .ghost-card--flagged:hover {
+  border-color: rgba(251, 113, 133, 0.72);
+  background-color: rgba(244, 63, 94, 0.09);
+}
+
+/* 坍缩退场动画 */
+.ghost-card--collapsing {
+  opacity: 0 !important;
+  transform: scale(0.97) translateY(-3px) !important;
+  max-height: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  border-width: 0 !important;
+  pointer-events: none;
+}
+
+/* P1：悬停幽灵卡时高亮同看板受影响的真实卡片 */
+.ghost-affected-highlight {
+  border-radius: 1.25rem;
+  outline: 1.5px solid rgba(99, 102, 241, 0.5);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+  transition:
+    outline-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+html[data-ui="glass"] .ghost-affected-highlight {
+  outline-color: rgba(228, 184, 99, 0.65);
+  box-shadow: 0 0 0 3px rgba(228, 184, 99, 0.14);
+}
+
+/* —— 4. 单行中性 Diff 摘要条 —— */
+.ghost-diff-strip {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 0.4375rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  background-color: rgba(15, 23, 42, 0.035);
+  color: var(--color-ink-soft);
+}
+
+html[data-ui="glass"] .ghost-diff-strip {
+  background-color: rgba(255, 255, 255, 0.04);
+  color: #94aecf;
+}
+
+/* —— 5. 克制微状态点与极简文字触发器 —— */
+.ghost-dot {
+  display: inline-block;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.ghost-dot--warn {
+  background-color: #d97706;
+}
+
+html[data-ui="glass"] .ghost-dot--warn {
+  background-color: var(--color-champagne, #e4b863);
+}
+
+.ghost-dot--fail {
+  background-color: #dc2626;
+}
+
+html[data-ui="glass"] .ghost-dot--fail {
+  background-color: #fda4af;
+}
+
+.ghost-shield-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.4375rem;
+  padding: 0.1875rem 0.375rem;
+  margin-left: -0.375rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--color-ink-faint);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 0.18s ease,
+    background-color 0.18s ease;
+}
+
+.ghost-shield-trigger:hover {
+  color: var(--color-ink);
+  background-color: rgba(15, 23, 42, 0.045);
+}
+
+html[data-ui="glass"] .ghost-shield-trigger {
+  color: #8ea7c7;
+}
+
+html[data-ui="glass"] .ghost-shield-trigger:hover {
+  color: #f1f5f9;
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+/* —— 6. 极简状态标签（仅用于盾牌弹窗与极少必要处） —— */
+.ghost-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.4375rem;
+  padding: 0.125rem 0.4375rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.ghost-tag--neutral {
+  background-color: rgba(15, 23, 42, 0.05);
+  color: var(--color-ink-soft);
+}
+
+html[data-ui="glass"] .ghost-tag--neutral {
+  background-color: rgba(255, 255, 255, 0.07);
+  color: #cbd5e1;
+}
+
+.ghost-tag--accent {
+  background-color: rgba(99, 102, 241, 0.09);
+  color: #4f46e5;
+}
+
+html[data-ui="glass"] .ghost-tag--accent {
+  background-color: rgba(228, 184, 99, 0.14);
+  color: var(--color-champagne, #e4b863);
+}
+
+.ghost-tag--pass {
+  background-color: rgba(16, 185, 129, 0.1);
+  color: #047857;
+}
+
+html[data-ui="glass"] .ghost-tag--pass {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+}
+
+.ghost-tag--warn {
+  background-color: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+}
+
+html[data-ui="glass"] .ghost-tag--warn {
+  background-color: rgba(228, 184, 99, 0.14);
+  color: var(--color-champagne, #e4b863);
+}
+
+.ghost-tag--fail {
+  background-color: rgba(239, 68, 68, 0.1);
+  color: #b91c1c;
+}
+
+html[data-ui="glass"] .ghost-tag--fail {
+  background-color: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+}
+
+/* —— 7. 克制操作按钮（浅底细描边主按钮 + 无框纯文字次按钮） —— */
+.ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.5625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    opacity 0.18s ease;
+}
+
+.ghost-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* 主按钮：柔和浅底 + 细描边，悬停加深提亮 */
+.ghost-btn--soft-primary {
+  background-color: rgba(99, 102, 241, 0.08);
+  color: #4f46e5;
+  border: 1px solid rgba(99, 102, 241, 0.22);
+}
+
+.ghost-btn--soft-primary:not(:disabled):hover {
+  background-color: rgba(99, 102, 241, 0.16);
+  border-color: rgba(99, 102, 241, 0.42);
+  color: #4338ca;
+}
+
+html[data-ui="glass"] .ghost-btn--soft-primary {
+  background-color: rgba(228, 184, 99, 0.12);
+  color: var(--color-champagne, #e4b863);
+  border: 1px solid rgba(228, 184, 99, 0.3);
+}
+
+html[data-ui="glass"] .ghost-btn--soft-primary:not(:disabled):hover {
+  background-color: rgba(228, 184, 99, 0.22);
+  border-color: rgba(228, 184, 99, 0.55);
+  color: #fff6df;
+}
+
+/* 次按钮：无框纯灰文字，悬停显轻底 */
+.ghost-btn--ghost {
+  background-color: transparent;
+  color: var(--color-ink-faint);
+  border: 1px solid transparent;
+}
+
+.ghost-btn--ghost:not(:disabled):hover {
+  background-color: rgba(15, 23, 42, 0.05);
+  color: var(--color-ink);
+}
+
+html[data-ui="glass"] .ghost-btn--ghost {
+  color: #8ea7c7;
+}
+
+html[data-ui="glass"] .ghost-btn--ghost:not(:disabled):hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  color: #f1f5f9;
+}
+
+/* 危险次按钮（如驳回）：默认无框灰字，悬停显淡珊瑚红 */
+.ghost-btn--ghost-danger {
+  background-color: transparent;
+  color: var(--color-ink-faint);
+  border: 1px solid transparent;
+}
+
+.ghost-btn--ghost-danger:not(:disabled):hover {
+  background-color: rgba(239, 68, 68, 0.08);
+  color: #b91c1c;
+}
+
+html[data-ui="glass"] .ghost-btn--ghost-danger {
+  color: #8ea7c7;
+}
+
+html[data-ui="glass"] .ghost-btn--ghost-danger:not(:disabled):hover {
+  background-color: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+}
+
+/* —— 8. 防幻觉 6 维护栏盾牌弹窗（Portal 到 body） —— */
+.ghost-shield-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background-color: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+html[data-ui="glass"] .ghost-shield-backdrop {
+  background-color: rgba(3, 7, 18, 0.66);
+}
+
+.ghost-shield-modal {
+  width: 100%;
+  max-width: 37rem;
+  max-height: min(86vh, 45rem);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  background-color: rgba(255, 255, 255, 0.98);
+  border: 1px solid var(--color-line, #e6ebf3);
+  box-shadow: 0 24px 60px -24px rgba(15, 23, 42, 0.32);
+  color: var(--color-ink);
+}
+
+html[data-ui="glass"] .ghost-shield-modal {
+  border-radius: var(--radius-glass-card, 1.25rem);
+  background-color: rgba(11, 19, 34, 0.88);
+  -webkit-backdrop-filter: blur(var(--blur-glass-strong, 40px)) saturate(180%);
+  backdrop-filter: blur(var(--blur-glass-strong, 40px)) saturate(180%);
+  border: 1px solid var(--color-glass-border, rgba(255, 255, 255, 0.15));
+  box-shadow:
+    0 24px 64px rgba(3, 7, 18, 0.72),
+    inset 0 1px 0 var(--color-glass-rim-top, rgba(255, 255, 255, 0.2));
+  color: var(--color-glass-text, #ffffff);
+}
+
+.ghost-shield-item {
+  border-radius: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  background-color: rgba(15, 23, 42, 0.03);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+html[data-ui="glass"] .ghost-shield-item {
+  background-color: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+/* —— 9. 站内群聊：极简交互确认卡 —— */
+.ghost-group-card {
+  width: 100%;
+  max-width: 26rem;
+  border-radius: 0.875rem;
+  padding: 0.75rem 0.875rem;
+  background-color: rgba(255, 255, 255, 0.84);
+  border: 1px dashed rgba(99, 102, 241, 0.28);
+  box-shadow: 0 2px 10px -6px rgba(15, 23, 42, 0.08);
+  color: var(--color-ink);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.ghost-group-card:hover {
+  background-color: rgba(255, 255, 255, 0.96);
+  border-color: rgba(99, 102, 241, 0.48);
+}
+
+html[data-ui="glass"] .ghost-group-card {
+  border-radius: var(--radius-glass-button, 0.9375rem);
+  background-color: rgba(255, 255, 255, 0.045);
+  -webkit-backdrop-filter: blur(var(--blur-glass-readable, 8px));
+  backdrop-filter: blur(var(--blur-glass-readable, 8px));
+  border: 1px dashed rgba(228, 184, 99, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: var(--color-glass-text, #ffffff);
+}
+
+html[data-ui="glass"] .ghost-group-card:hover {
+  background-color: rgba(255, 255, 255, 0.075);
+  border-color: rgba(228, 184, 99, 0.58);
+}
+
+/* —— 10. TOP 6：群聊气泡下方极简挂载条 —— */
+.ghost-ambient-bar {
+  margin-top: 0.25rem;
+  max-width: 100%;
+  border-radius: 0.75rem;
+  padding: 0.4375rem 0.625rem;
+  background-color: rgba(255, 255, 255, 0.72);
+  border: 1px dashed rgba(99, 102, 241, 0.28);
+  color: var(--color-ink);
+  animation: ghost-card-enter 0.22s var(--ease-glass, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.ghost-ambient-bar:hover {
+  background-color: rgba(255, 255, 255, 0.94);
+  border-color: rgba(99, 102, 241, 0.48);
+}
+
+html[data-ui="glass"] .ghost-ambient-bar {
+  background-color: rgba(255, 255, 255, 0.04);
+  -webkit-backdrop-filter: blur(var(--blur-glass-readable, 8px));
+  backdrop-filter: blur(var(--blur-glass-readable, 8px));
+  border: 1px dashed rgba(228, 184, 99, 0.34);
+  color: var(--color-glass-text, #ffffff);
+}
+
+html[data-ui="glass"] .ghost-ambient-bar:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  border-color: rgba(228, 184, 99, 0.56);
+}
+
+/* —— 11. 减少动态效果降级 —— */
+@media (prefers-reduced-motion: reduce) {
+  .ghost-pulse-dot,
+  .ghost-card,
+  .ghost-ambient-bar {
+    animation: none !important;
+  }
+  .ghost-card:hover {
+    transform: none;
+  }
+}

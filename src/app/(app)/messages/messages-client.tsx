@@ -4,6 +4,7 @@ import {
   startTransition,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useTransition,
@@ -12,6 +13,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { IdentityBadge } from "@/components/badges";
 import { FilePreviewModal } from "@/components/file-preview";
 import { FileTypeIcon } from "@/components/file-type-icon";
@@ -71,6 +73,13 @@ import {
 import type { LibraryDestination } from "@/app/(app)/library/actions";
 import type { GroupFileView } from "@/lib/group-files";
 import type { SystemMessageRow } from "@/lib/approval";
+import type { ProposalDecideAction, ProposalView } from "@/lib/proposals/types";
+import { getMockGroupProposals } from "@/lib/proposals/mock-fixtures";
+import "@/components/proposals/ghost-ui.css";
+import { isDemoGhostsEnabled } from "@/components/proposals/use-project-proposals";
+import { BubbleAmbientBar } from "@/components/proposals/bubble-ambient-bar";
+import { GroupProposalCard } from "@/components/proposals/group-proposal-card";
+import { GuardrailShieldModal } from "@/components/proposals/guardrail-shield-modal";
 import { SystemApprovalModal } from "./system-approval-modal";
 
 // 单文件上限与 lib/dm.ts 的 DM_ATTACHMENT_MAX_SIZE 一致，客户端先拦一道省一次往返。
@@ -536,6 +545,237 @@ export function MessagesClient({
   const [syncMode, setSyncMode] = useState<"live" | "snapshot">("snapshot");
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMsg, setSyncMsg] = useState("");
+
+  // 群聊提案（TOP 6 气泡听诊条 + Telegram 风格交互确认卡）
+  const router = useRouter();
+  const [groupProposals, setGroupProposals] = useState<ProposalView[]>([]);
+  const [groupProposalBusyIds, setGroupProposalBusyIds] = useState<Set<string>>(() => new Set());
+  const [inspectingGroupProposal, setInspectingGroupProposal] = useState<ProposalView | null>(null);
+  const [groupProposalError, setGroupProposalError] = useState("");
+  const [groupRollbackMap, setGroupRollbackMap] = useState<
+    Record<string, { expiresAt: number; remainingSec: number }>
+  >({});
+  const groupProposalsRef = useRef<ProposalView[]>([]);
+  const latestGroupMsgId =
+    selection?.kind === "group" && msgs.length > 0 ? msgs[msgs.length - 1].id : null;
+
+  useEffect(() => {
+    groupProposalsRef.current = groupProposals;
+  }, [groupProposals]);
+
+  // 群聊提案 30 秒回滚倒计时
+  useEffect(() => {
+    const keys = Object.keys(groupRollbackMap);
+    if (keys.length === 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setGroupRollbackMap((prev) => {
+        let changed = false;
+        const next: Record<string, { expiresAt: number; remainingSec: number }> = {};
+        for (const [id, entry] of Object.entries(prev)) {
+          const leftMs = entry.expiresAt - now;
+          if (leftMs <= 0) {
+            changed = true;
+          } else {
+            const sec = Math.max(1, Math.ceil(leftMs / 1000));
+            if (sec !== entry.remainingSec) changed = true;
+            next[id] = { expiresAt: entry.expiresAt, remainingSec: sec };
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [groupRollbackMap]);
+
+  // 激活群聊会话时拉取群提案（轻量 3s 轮询，支持 ?demoGhosts=1 与 404 静默空态）
+  const activeGroupId = selection?.kind === "group" ? selection.id : null;
+  const demoSeededGroupRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!active || !activeGroupId) {
+      demoSeededGroupRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+
+    if (isDemoGhostsEnabled()) {
+      const seedKey = `${activeGroupId}:${latestGroupMsgId ?? "none"}`;
+      if (demoSeededGroupRef.current !== seedKey) {
+        demoSeededGroupRef.current = seedKey;
+        void Promise.resolve().then(() => {
+          if (cancelled) return;
+          setGroupProposalError("");
+          setGroupProposals(getMockGroupProposals(activeGroupId, latestGroupMsgId));
+        });
+      }
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    let inFlight = false;
+    let timer: number | null = null;
+
+    const fetchGroupProposals = async () => {
+      if (cancelled || inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const res = await fetch(
+          `/api/groups/${encodeURIComponent(activeGroupId)}/proposals`,
+          { cache: "no-store" },
+        );
+        if (cancelled) return;
+        if (res.status === 404) {
+          setGroupProposals([]);
+          if (timer !== null) {
+            window.clearInterval(timer);
+            timer = null;
+          }
+          return;
+        }
+        if (res.ok) {
+          const json = (await res.json()) as { proposals?: ProposalView[] };
+          const incoming = Array.isArray(json.proposals) ? json.proposals : [];
+          setGroupProposals((prev) => (sameSmallList(prev, incoming) ? prev : incoming));
+        }
+      } catch {
+        // 轮询失败静默，下一轮再试
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void fetchGroupProposals();
+    timer = window.setInterval(() => {
+      void fetchGroupProposals();
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [active, activeGroupId, latestGroupMsgId]);
+
+  const decideGroupProposal = useCallback(
+    async (proposalId: string, action: ProposalDecideAction) => {
+      setGroupProposalError("");
+      setGroupProposalBusyIds((prev) => {
+        const next = new Set(prev);
+        next.add(proposalId);
+        return next;
+      });
+
+      const releaseBusy = () => {
+        setGroupProposalBusyIds((prev) => {
+          const next = new Set(prev);
+          next.delete(proposalId);
+          return next;
+        });
+      };
+
+      if (isDemoGhostsEnabled()) {
+        const target = groupProposalsRef.current.find((p) => p.id === proposalId);
+        if (target) {
+          const updated: ProposalView = {
+            ...target,
+            status:
+              action === "commit"
+                ? "committed"
+                : action === "reject"
+                  ? "rejected"
+                  : "pending",
+            decidedChannel: action === "rollback" ? null : "group_chat",
+            decidedAt: action === "rollback" ? null : new Date().toISOString(),
+          };
+          setGroupProposals((prev) => prev.map((p) => (p.id === proposalId ? updated : p)));
+          if (action === "commit") {
+            setGroupRollbackMap((prev) => ({
+              ...prev,
+              [proposalId]: { expiresAt: Date.now() + 30_000, remainingSec: 30 },
+            }));
+          } else {
+            setGroupRollbackMap((prev) => {
+              const next = { ...prev };
+              delete next[proposalId];
+              return next;
+            });
+          }
+        }
+        setInspectingGroupProposal((curr) => (curr?.id === proposalId ? null : curr));
+        releaseBusy();
+        return;
+      }
+
+      try {
+        const res = await fetch(
+          `/api/proposals/${encodeURIComponent(proposalId)}/decide`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action, channel: "group_chat" }),
+          },
+        );
+        const payload = (await res.json().catch(() => ({}))) as {
+          proposal?: ProposalView;
+          error?: string;
+        };
+        if (!res.ok) {
+          setGroupProposalError(payload.error || `操作失败（HTTP ${res.status}）`);
+          return;
+        }
+        if (payload.proposal) {
+          setGroupProposals((prev) =>
+            prev.map((p) => (p.id === proposalId ? payload.proposal! : p)),
+          );
+        }
+        if (action === "commit") {
+          setGroupRollbackMap((prev) => ({
+            ...prev,
+            [proposalId]: { expiresAt: Date.now() + 30_000, remainingSec: 30 },
+          }));
+        } else {
+          setGroupRollbackMap((prev) => {
+            const next = { ...prev };
+            delete next[proposalId];
+            return next;
+          });
+        }
+        setInspectingGroupProposal((curr) => (curr?.id === proposalId ? null : curr));
+        router.refresh();
+      } catch {
+        setGroupProposalError("网络异常，请稍后再试");
+      } finally {
+        releaseBusy();
+      }
+    },
+    [router],
+  );
+
+  const { ambientByMsgId, groupCardProposals } = useMemo(() => {
+    const ambientMap = new Map<string, ProposalView[]>();
+    const cards: ProposalView[] = [];
+    if (!activeGroupId) {
+      return { ambientByMsgId: ambientMap, groupCardProposals: cards };
+    }
+    const msgIds = new Set(msgs.map((m) => m.id));
+    for (const p of groupProposals) {
+      if (p.groupId && p.groupId !== activeGroupId) continue;
+      const visible =
+        p.status === "pending" ||
+        (p.status === "committed" && Boolean(groupRollbackMap[p.id]));
+      if (!visible) continue;
+      if (p.source === "chat_ambient" && p.sourceMessageId && msgIds.has(p.sourceMessageId)) {
+        const list = ambientMap.get(p.sourceMessageId) ?? [];
+        list.push(p);
+        ambientMap.set(p.sourceMessageId, list);
+      } else {
+        cards.push(p);
+      }
+    }
+    return { ambientByMsgId: ambientMap, groupCardProposals: cards };
+  }, [activeGroupId, groupProposals, groupRollbackMap, msgs]);
 
   const [draft, setDraft] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -2186,19 +2426,54 @@ export function MessagesClient({
                 onScroll={handleListScroll}
                 className="message-thread min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
               >
-                {msgs.length === 0 && (
+                {msgs.length === 0 && groupCardProposals.length === 0 && (
                   <p className="pt-8 text-center text-xs text-ink-faint">
                     还没有消息，发第一条吧（支持传文件，单个 ≤ 1GB）
                   </p>
                 )}
-                {msgs.map((m) => (
-                  <GroupBubble
-                    key={m.id}
-                    m={m as GroupMessageView}
-                    tz={timeZone}
-                    highlighted={highlightId === m.id}
-                  />
-                ))}
+                {groupProposalError && (
+                  <p className="rounded-field bg-high-soft px-3 py-1.5 text-xs text-high">
+                    {groupProposalError}
+                  </p>
+                )}
+                {msgs.map((m) => {
+                  const gm = m as GroupMessageView;
+                  const ambientItems = ambientByMsgId.get(gm.id) ?? [];
+                  return (
+                    <div key={gm.id} className="space-y-1">
+                      <GroupBubble m={gm} tz={timeZone} highlighted={highlightId === gm.id} />
+                      {ambientItems.map((p) => (
+                        <BubbleAmbientBar
+                          key={p.id}
+                          proposal={p}
+                          mine={gm.mine}
+                          busy={groupProposalBusyIds.has(p.id)}
+                          rollbackSec={groupRollbackMap[p.id]?.remainingSec ?? null}
+                          onInspect={setInspectingGroupProposal}
+                          onCommit={(id) => void decideGroupProposal(id, "commit")}
+                          onReject={(id) => void decideGroupProposal(id, "reject")}
+                          onRollback={(id) => void decideGroupProposal(id, "rollback")}
+                        />
+                      ))}
+                    </div>
+                  );
+                })}
+                {groupCardProposals.length > 0 && (
+                  <div className="space-y-2.5 pt-1">
+                    {groupCardProposals.map((p) => (
+                      <GroupProposalCard
+                        key={p.id}
+                        proposal={p}
+                        busy={groupProposalBusyIds.has(p.id)}
+                        rollbackSec={groupRollbackMap[p.id]?.remainingSec ?? null}
+                        onInspect={setInspectingGroupProposal}
+                        onCommit={(id) => void decideGroupProposal(id, "commit")}
+                        onReject={(id) => void decideGroupProposal(id, "reject")}
+                        onRollback={(id) => void decideGroupProposal(id, "rollback")}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
 
               {sendForm}
@@ -2258,6 +2533,16 @@ export function MessagesClient({
           )}
         </section>
       </div>
+
+      {inspectingGroupProposal && (
+        <GuardrailShieldModal
+          proposal={inspectingGroupProposal}
+          busy={groupProposalBusyIds.has(inspectingGroupProposal.id)}
+          onClose={() => setInspectingGroupProposal(null)}
+          onCommit={(id) => void decideGroupProposal(id, "commit")}
+          onReject={(id) => void decideGroupProposal(id, "reject")}
+        />
+      )}
 
       {groupFilePreview && (
         <FilePreviewModal

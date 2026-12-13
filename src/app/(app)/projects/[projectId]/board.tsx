@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
@@ -17,11 +17,20 @@ import {
 import { deriveColumns, type BoardColumn, type ColumnPatch } from "@/lib/board-columns";
 import type { GroupBy } from "@/lib/board-filters";
 import type { TaskPriority } from "@/lib/task-constants";
+import type { ProposalView } from "@/lib/proposals/types";
 import { moveTaskAction } from "./actions";
 import { TaskCard } from "./task-card";
 import { ACTIVITY_NEW_EVENT } from "@/components/activity-feed";
 import { CompletionRequestModal } from "@/components/completion-request-modal";
 import { columnKeyAt } from "@/lib/board-hit-test";
+import "@/components/proposals/ghost-ui.css";
+import { useProjectProposals } from "@/components/proposals/use-project-proposals";
+import {
+  GhostTaskCard,
+  getProposalTargetStatusColumn,
+} from "@/components/proposals/ghost-task-card";
+import { IconUndo, IconX } from "@/components/proposals/ghost-icons";
+import { GuardrailShieldModal } from "@/components/proposals/guardrail-shield-modal";
 
 export type Option = { id: string; name: string };
 
@@ -50,19 +59,35 @@ export type BoardTask = {
 function Column({
   column,
   tasks,
+  ghostProposals,
+  affectedTaskIds,
+  busyProposalIds,
+  collapsingProposalIds,
   projectId,
   canWrite,
   stretch,
   highlight,
+  onInspectProposal,
+  onCommitProposal,
+  onRejectProposal,
+  onHoverProposal,
 }: {
   column: BoardColumn;
   tasks: BoardTask[];
+  ghostProposals: ProposalView[];
+  affectedTaskIds: Set<string>;
+  busyProposalIds: Set<string>;
+  collapsingProposalIds: Set<string>;
   projectId: string;
   canWrite: boolean;
   /** 状态分组四列在宽屏均分整行；其他分组保持固定宽度横向滚动 */
   stretch?: boolean;
   /** 指针命中兜底：dnd-kit 的 over 在缩放/浮层下可能为空 */
   highlight?: boolean;
+  onInspectProposal: (proposal: ProposalView) => void;
+  onCommitProposal: (proposalId: string) => void;
+  onRejectProposal: (proposalId: string) => void;
+  onHoverProposal: (taskIds: string[]) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.key });
 
@@ -77,10 +102,32 @@ function Column({
       <h3 className={`flex items-center gap-2 text-sm font-semibold ${column.tone}`}>
         {column.label}
         <span className="ac-badge bg-surface text-ink-soft">{tasks.length}</span>
+        {ghostProposals.length > 0 && (
+          <span className="ml-auto text-[11px] font-normal text-ink-faint">
+            +{ghostProposals.length} 幽灵
+          </span>
+        )}
       </h3>
-      {tasks.map((t) => (
-        <TaskCard key={t.id} task={t} projectId={projectId} canWrite={canWrite} />
+      {ghostProposals.map((p) => (
+        <GhostTaskCard
+          key={p.id}
+          proposal={p}
+          busy={busyProposalIds.has(p.id)}
+          collapsing={collapsingProposalIds.has(p.id)}
+          onInspect={onInspectProposal}
+          onCommit={onCommitProposal}
+          onReject={onRejectProposal}
+          onHoverChange={onHoverProposal}
+        />
       ))}
+      {tasks.map((t) => {
+        const isAffected = affectedTaskIds.has(t.id);
+        return (
+          <div key={t.id} className={isAffected ? "ghost-affected-highlight" : undefined}>
+            <TaskCard task={t} projectId={projectId} canWrite={canWrite} />
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -128,6 +175,55 @@ export function Board({
   const dragPointRef = useRef<{ x: number; y: number } | null>(null);
   // 学生拖到「已完成」→ 完成申请弹窗（确认 + 完成情况/附件），任务留在原列
   const [completionTask, setCompletionTask] = useState<BoardTask | null>(null);
+  // 幽灵提案层状态（盘古守望 Bot / MCP / 群聊听诊）
+  const {
+    pendingProposals,
+    connected: proposalsConnected,
+    isDemo: proposalsDemo,
+    busyIds: busyProposalIds,
+    rollbackState,
+    decide: decideProposal,
+    dismissRollback,
+  } = useProjectProposals(projectId);
+  const [inspectingProposal, setInspectingProposal] = useState<ProposalView | null>(null);
+  const [proposalError, setProposalError] = useState<string | null>(null);
+  const [collapsingProposalIds, setCollapsingProposalIds] = useState<Set<string>>(() => new Set());
+  const [hoveredTaskIds, setHoveredTaskIds] = useState<string[]>([]);
+  const affectedTaskIds = useMemo(() => new Set(hoveredTaskIds), [hoveredTaskIds]);
+
+  const handleProposalDecide = useCallback(
+    async (proposalId: string, action: "commit" | "reject" | "rollback") => {
+      setProposalError(null);
+      if (action === "commit" || action === "reject") {
+        setCollapsingProposalIds((prev) => {
+          const next = new Set(prev);
+          next.add(proposalId);
+          return next;
+        });
+      }
+      const res = await decideProposal(proposalId, action, "board_ghost");
+      if (!res.ok) {
+        setCollapsingProposalIds((prev) => {
+          const next = new Set(prev);
+          next.delete(proposalId);
+          return next;
+        });
+        setProposalError(res.error ?? "操作失败");
+        return;
+      }
+      setInspectingProposal((curr) => (curr?.id === proposalId ? null : curr));
+      if (action === "commit" || action === "reject") {
+        window.setTimeout(() => {
+          setCollapsingProposalIds((prev) => {
+            const next = new Set(prev);
+            next.delete(proposalId);
+            return next;
+          });
+        }, 320);
+      }
+    },
+    [decideProposal],
+  );
   // 桌面：按下移动 4px 即拖（与之前完全一致）。
   // 触屏：长按 250ms 才进入拖拽——手指一按就横滑仍然能滚看板列，不会误触发拖拽。
   const sensors = useSensors(
@@ -157,6 +253,29 @@ export function Board({
   }, [activeTask]);
 
   const columns = deriveColumns(groupBy, { members, milestones });
+
+  const ghostsByColumn = useMemo(() => {
+    const map = new Map<string, ProposalView[]>();
+    const fallbackKey = columns[0]?.key ?? "todo";
+    const colKeys = new Set(columns.map((c) => c.key));
+    for (const p of pendingProposals) {
+      let targetKey = fallbackKey;
+      if (groupBy === "status") {
+        const statusKey = getProposalTargetStatusColumn(p);
+        targetKey = colKeys.has(statusKey) ? statusKey : fallbackKey;
+      }
+      const list = map.get(targetKey) ?? [];
+      list.push(p);
+      map.set(targetKey, list);
+    }
+    return map;
+  }, [columns, groupBy, pendingProposals]);
+
+  const showGhostBar =
+    pendingProposals.length > 0 ||
+    proposalsConnected ||
+    proposalsDemo ||
+    rollbackState !== null;
 
   function handleDragStart(event: DragStartEvent) {
     const taskId = String(event.active.id);
@@ -224,6 +343,54 @@ export function Board({
       onDragEnd={handleDragEnd}
     >
       {error && <p className="text-sm text-high">{error}</p>}
+      {proposalError && <p className="mb-2 text-xs text-high">{proposalError}</p>}
+      {showGhostBar && (
+        <div className="ghost-status-bar glass-panel" role="status" aria-live="polite">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span
+              aria-hidden
+              className={`ghost-pulse-dot ${
+                proposalsConnected || proposalsDemo ? "" : "ghost-pulse-dot--idle"
+              }`}
+            />
+            <span className="font-medium text-ink">
+              盘古守望 Bot {proposalsConnected || proposalsDemo ? "在线" : "待命"}
+            </span>
+            <span className="text-ink-faint">·</span>
+            <span className="text-ink-soft">
+              待审幽灵提案{" "}
+              <strong className="font-semibold text-ink">{pendingProposals.length}</strong> 条
+            </span>
+            {proposalsDemo && (
+              <span className="ghost-tag ghost-tag--neutral">演示数据</span>
+            )}
+          </div>
+          {rollbackState && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="max-w-[16rem] truncate text-ink-soft">
+                已落库：{rollbackState.title}
+              </span>
+              <button
+                type="button"
+                disabled={busyProposalIds.has(rollbackState.proposalId)}
+                onClick={() => void handleProposalDecide(rollbackState.proposalId, "rollback")}
+                className="ghost-btn ghost-btn--soft-primary px-2 py-0.5 text-[11px]"
+              >
+                <IconUndo className="h-3 w-3 shrink-0" />
+                <span>一键回滚 ({rollbackState.remainingSec}s)</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissRollback}
+                aria-label="关闭回滚提示"
+                className="ghost-btn ghost-btn--ghost px-1.5 py-0.5 text-[11px]"
+              >
+                <IconX className="h-3 w-3 shrink-0" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {/* 手机上给一句操作提示（桌面端不需要，隐藏） */}
       <p className="mb-2 text-xs text-ink-faint sm:hidden">
         左右滑动看各列，长按卡片可拖动
@@ -240,13 +407,30 @@ export function Board({
             key={col.key}
             column={col}
             tasks={optimisticTasks.filter((t) => col.matches(t))}
+            ghostProposals={ghostsByColumn.get(col.key) ?? []}
+            affectedTaskIds={affectedTaskIds}
+            busyProposalIds={busyProposalIds}
+            collapsingProposalIds={collapsingProposalIds}
             projectId={projectId}
             canWrite={canWrite}
             stretch={groupBy === "status"}
             highlight={overKey === col.key}
+            onInspectProposal={setInspectingProposal}
+            onCommitProposal={(id) => void handleProposalDecide(id, "commit")}
+            onRejectProposal={(id) => void handleProposalDecide(id, "reject")}
+            onHoverProposal={setHoveredTaskIds}
           />
         ))}
       </div>
+      {inspectingProposal && (
+        <GuardrailShieldModal
+          proposal={inspectingProposal}
+          busy={busyProposalIds.has(inspectingProposal.id)}
+          onClose={() => setInspectingProposal(null)}
+          onCommit={(id) => void handleProposalDecide(id, "commit")}
+          onReject={(id) => void handleProposalDecide(id, "reject")}
+        />
+      )}
       {completionTask && (
         <CompletionRequestModal
           taskId={completionTask.id}
