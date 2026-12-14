@@ -1,14 +1,17 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { AgentChat, type ChatMessage } from "@/components/agent-chat";
@@ -54,9 +57,60 @@ import { RightPanelResizeHandle } from "@/components/right-panel-width";
  * 面板内不能用 absolute/fixed 弹层。
  */
 
-type AssistantUi = { open: boolean; setOpen: (open: boolean) => void };
+export type AssistantMode = "drawer" | "page";
+
+type AssistantUi = {
+  mode: AssistantMode;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  openAssistant: () => void;
+  switchMode: () => void;
+  registerPageSlot: (el: HTMLDivElement | null) => void;
+};
+
+const ASSISTANT_MODE_STORAGE_KEY = "ac_assistant_mode";
+const ASSISTANT_MODE_LISTENERS = new Set<() => void>();
+
+function subscribeAssistantMode(onChange: () => void): () => void {
+  ASSISTANT_MODE_LISTENERS.add(onChange);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === ASSISTANT_MODE_STORAGE_KEY) onChange();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    ASSISTANT_MODE_LISTENERS.delete(onChange);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function getAssistantModeSnapshot(): AssistantMode {
+  try {
+    return window.localStorage.getItem(ASSISTANT_MODE_STORAGE_KEY) === "page"
+      ? "page"
+      : "drawer";
+  } catch {
+    return "drawer";
+  }
+}
+
+function getServerAssistantModeSnapshot(): AssistantMode {
+  return "drawer";
+}
+
+function persistAssistantMode(next: AssistantMode) {
+  try {
+    window.localStorage.setItem(ASSISTANT_MODE_STORAGE_KEY, next);
+  } catch {
+    // 存不了就只在本次会话内生效
+  }
+  ASSISTANT_MODE_LISTENERS.forEach((cb) => cb());
+}
 
 const AssistantUiContext = createContext<AssistantUi | null>(null);
+
+export function useAssistantUi(): AssistantUi | null {
+  return useContext(AssistantUiContext);
+}
 
 function activityTime(c: AssistantConversationSummary): number {
   return Date.parse(c.lastMessageAt ?? c.createdAt);
@@ -106,8 +160,16 @@ export function AssistantShell({
   projects: Array<{ id: string; name: string }>;
   children: ReactNode;
 }) {
+  const mode = useSyncExternalStore(
+    subscribeAssistantMode,
+    getAssistantModeSnapshot,
+    getServerAssistantModeSnapshot,
+  );
   const [open, setOpen] = useState(false);
-  const pathProjectId = projectIdFromPathname(usePathname());
+  const [pageSlotEl, setPageSlotEl] = useState<HTMLDivElement | null>(null);
+  const router = useRouter();
+  const pathname = usePathname();
+  const pathProjectId = projectIdFromPathname(pathname);
   /**
    * 手动选的项目。它只是「这一轮想聊哪个项目」，不是会话属性（personal 会话在库里不允许挂项目），
    * 所以切会话不重置；没手动选过就仍跟随当前页面路径，保持「在项目页自动带入」的体验。
@@ -115,6 +177,28 @@ export function AssistantShell({
   const [manualProjectId, setManualProjectId] = useState<string | null>(null);
   const focusProjectId = manualProjectId ?? pathProjectId;
   const focusProjectName = projects.find((p) => p.id === focusProjectId)?.name ?? null;
+  const drawerVisible = mode === "drawer" && open && pathname !== "/assistant";
+  const isPageActive = mode === "page" && pathname === "/assistant" && pageSlotEl !== null;
+
+  // 记录进整页助手之前的页面；切回浮窗时弹回上一页（兜底工作台）
+  const returnPathRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (pathname !== "/assistant") returnPathRef.current = pathname;
+  }, [pathname]);
+
+  // drawer 模式下落在 /assistant：弹回上一页并打开右侧浮窗（与 MessagesPanelShell 口径一致）
+  useEffect(() => {
+    if (mode !== "drawer" || pathname !== "/assistant") return;
+    const t = setTimeout(() => {
+      setOpen(true);
+      router.replace(returnPathRef.current ?? "/dashboard");
+    }, 0);
+    return () => clearTimeout(t);
+  }, [mode, pathname, router]);
+
+  const registerPageSlot = useCallback((el: HTMLDivElement | null) => {
+    setPageSlotEl(el);
+  }, []);
   /**
    * 页面按钮（如日程表「AI 排期」）带进来的自动提问：打开面板并让 AgentChat 发一次。
    * nonce 递增保证同一句话只发一次；发完由 AgentChat 回调清空，切会话重挂载也不会重发。
@@ -145,20 +229,20 @@ export function AssistantShell({
     viewKeyRef.current = viewKey;
   }, [viewKey]);
 
-  // Escape 收起（只在打开时挂监听，省得每页都挂一个空监听）
+  // Escape 收起（只在浮窗打开时挂监听）
   useEffect(() => {
-    if (!open) return;
+    if (!drawerVisible) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [drawerVisible]);
 
   // 移动端是覆盖式抽屉：锁住背景滚动；桌面端是并排布局，页面仍需能滚。
   // 记住原值再恢复，别把别的代码写的 overflow 覆盖掉。
   useEffect(() => {
-    if (!open) return;
+    if (!drawerVisible) return;
     const mq = window.matchMedia("(max-width: 1023px)");
     const previous = document.body.style.overflow;
     const apply = () => {
@@ -170,7 +254,7 @@ export function AssistantShell({
       mq.removeEventListener("change", apply);
       document.body.style.overflow = previous;
     };
-  }, [open]);
+  }, [drawerVisible]);
 
   // 设置页重置聊天记录后，面板（常驻挂载）靠这个事件跟着清空 ——
   // layout 的服务端 props 变了不会重新播种已有 useState。
@@ -192,16 +276,16 @@ export function AssistantShell({
 
   // —— 与消息浮窗互斥（不共存，见 lib/right-panels.ts）：我开你收，你开我收 ——
   useEffect(() => {
-    if (open) window.dispatchEvent(new Event(ASSISTANT_PANEL_OPEN_EVENT));
-  }, [open]);
+    if (drawerVisible) window.dispatchEvent(new Event(ASSISTANT_PANEL_OPEN_EVENT));
+  }, [drawerVisible]);
 
   // 正文挤压宽度交给 RightPanelPush 统一算：两个面板互斥，切换时宽度不变，
   // 不会出现「外层刚开始撑、内层还没收」的错帧抖动。
   // 用 layout effect：在抽屉 transform 的首帧绘制前同步挤压层，
   // 否则 push 会晚一帧启动，看起来就是「抽屉先动、正文滞后」。
   useLayoutEffect(() => {
-    setRightPanelOpen("assistant", open);
-  }, [open]);
+    setRightPanelOpen("assistant", drawerVisible);
+  }, [drawerVisible]);
   useLayoutEffect(() => () => setRightPanelOpen("assistant", false), []);
   useEffect(() => {
     const close = () => setOpen(false);
@@ -209,19 +293,23 @@ export function AssistantShell({
     return () => window.removeEventListener(MESSAGES_PANEL_OPEN_EVENT, close);
   }, []);
 
-  // 页面里「带着一句话」唤起助手：开面板，这句话在对话里显示为提示（不代发，见 lib/right-panels.ts）
+  // 页面里「带着一句话」唤起助手：开面板或跳整页，这句话在对话里显示为提示（不代发，见 lib/right-panels.ts）
   useEffect(() => {
     const onPrompt = (event: Event) => {
       const detail = (event as CustomEvent<AssistantPromptDetail>).detail;
       const text = typeof detail?.text === "string" ? detail.text.trim() : "";
       if (!text) return;
-      setOpen(true);
+      if (mode === "page") {
+        router.push("/assistant");
+      } else {
+        setOpen(true);
+      }
       autoPromptSeq.current += 1;
       setAutoPrompt({ text, nonce: autoPromptSeq.current });
     };
     window.addEventListener(ASSISTANT_PROMPT_EVENT, onPrompt);
     return () => window.removeEventListener(ASSISTANT_PROMPT_EVENT, onPrompt);
-  }, []);
+  }, [mode, router]);
 
   /** 把一条会话的内容装进 AgentChat（只由显式切换/新建/删除当前会话调用） */
   function applyConversation(id: string, messages: ChatMessage[]) {
@@ -447,6 +535,44 @@ export function AssistantShell({
    * 首帧被渲染任务占住，300ms 的滑入动画立刻掉帧。
    * 依赖列出正文与各回调实际读的状态；`open` 刻意不在其中 —— 它只影响抽屉位置。
    */
+  /** 模式切换时同步当前会话最新消息，避免切容器重新挂载丢掉本轮刚发的对话 */
+  async function syncActiveConversation() {
+    if (!activeId || sessionBusy) return;
+    const seq = ++switchSeq.current;
+    try {
+      const res = await fetch(`/api/chat/conversations/${activeId}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || seq !== switchSeq.current) return;
+      if (data.conversation) {
+        setConversations((prev) => upsertConversation(prev, data.conversation));
+      }
+      applyConversation(activeId, Array.isArray(data.messages) ? data.messages : []);
+    } catch {
+      // 同步失败静默，保留已有种子
+    }
+  }
+
+  function openAssistant() {
+    if (mode === "page") {
+      router.push("/assistant");
+      return;
+    }
+    setOpen(true);
+  }
+
+  function switchMode() {
+    if (sessionBusy) return;
+    void syncActiveConversation();
+    if (mode === "drawer") {
+      persistAssistantMode("page");
+      setOpen(false);
+      router.push("/assistant");
+    } else {
+      persistAssistantMode("drawer");
+      setOpen(true);
+    }
+  }
+
   const panelBody = useMemo(
     () => (
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 lg:px-5">
@@ -513,27 +639,73 @@ export function AssistantShell({
             emptyHint="问我手上任意项目的事。在上方选一个项目，或在项目页面里打开，我会自动带上它的动态、留言与任务。"
             placeholder="问点什么，或交代一句让我记住…"
             actions={
-              <>
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setOpen(false)}
-                  aria-label="收起助手"
-                  title="收起助手"
-                  className="grid h-8 w-8 place-items-center rounded-field text-ink-faint transition-colors hover:bg-sunken hover:text-ink"
+                  disabled={sessionBusy}
+                  onClick={switchMode}
+                  className="ac-btn-ghost inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs disabled:opacity-50"
+                  title={
+                    isPageActive
+                      ? "收进右侧浮窗并固定为浮窗模式，回到进助手前的页面"
+                      : "展开为整页 AI 助手并固定为整页模式"
+                  }
                 >
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="h-4 w-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    aria-hidden
-                  >
-                    <path d="M6 6l12 12M18 6L6 18" />
-                  </svg>
+                  {isPageActive ? (
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-3.5 w-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden
+                    >
+                      <rect x="3" y="4" width="18" height="16" rx="2" />
+                      <path d="M15 4v16" />
+                    </svg>
+                  ) : (
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-3.5 w-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden
+                    >
+                      <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                      <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+                      <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+                      <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+                    </svg>
+                  )}
+                  {isPageActive ? "切换为浮窗" : "切换为整页"}
                 </button>
-              </>
+                {!isPageActive && (
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    aria-label="收起助手"
+                    title="收起助手"
+                    className="grid h-8 w-8 place-items-center rounded-field text-ink-faint transition-colors hover:bg-sunken hover:text-ink"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      aria-hidden
+                    >
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  </button>
+                )}
+              </div>
             }
           />
         </div>
@@ -553,6 +725,8 @@ export function AssistantShell({
       focusMessage,
       autoPrompt,
       focusProjectId,
+      isPageActive,
+      mode,
       focusProjectName,
       manualProjectId,
       projects,
@@ -561,11 +735,16 @@ export function AssistantShell({
   );
 
   return (
-    <AssistantUiContext.Provider value={{ open, setOpen }}>
+    <AssistantUiContext.Provider
+      value={{ mode, open, setOpen, openAssistant, switchMode, registerPageSlot }}
+    >
       {children}
 
+      {/* 整页模式：把同一套 AI 助手正文直接挂载到 /assistant 页面的居中容器 */}
+      {isPageActive && pageSlotEl && createPortal(panelBody, pageSlotEl)}
+
       {/* 移动端遮罩；桌面端正文已被挤开，不需要 */}
-      {open && (
+      {drawerVisible && (
         <div
           aria-hidden
           onClick={() => setOpen(false)}
@@ -576,14 +755,14 @@ export function AssistantShell({
       <aside
         id="assistant-panel"
         aria-label="AI 助手"
-        aria-hidden={!open}
-        inert={!open}
+        aria-hidden={!drawerVisible}
+        inert={!drawerVisible}
         className={`assistant-panel fixed inset-y-0 right-0 z-40 flex w-full max-w-[630px] flex-col border-l border-line bg-surface shadow-pop transition-transform duration-300 ease-out lg:w-[var(--right-panel-width)] lg:max-w-none ${
-          open ? "translate-x-0" : "translate-x-full"
+          drawerVisible ? "translate-x-0" : "translate-x-full"
         }`}
       >
         <RightPanelResizeHandle label="AI 助手" />
-        {panelBody}
+        {!isPageActive && panelBody}
       </aside>
     </AssistantUiContext.Provider>
   );
@@ -592,17 +771,25 @@ export function AssistantShell({
 /** 顶栏里的开关。按钮在 layout 的服务端子树里，靠 context 连到 AssistantShell。 */
 export function AssistantToggle() {
   const ui = useContext(AssistantUiContext);
+  const pathname = usePathname();
   if (!ui) return null;
+
+  const active =
+    ui.mode === "drawer"
+      ? ui.open && pathname !== "/assistant"
+      : pathname.startsWith("/assistant");
 
   return (
     <button
       type="button"
       aria-label="AI 助手"
-      aria-expanded={ui.open}
-      aria-controls="assistant-panel"
-      onClick={() => ui.setOpen(!ui.open)}
+      aria-expanded={ui.mode === "drawer" ? ui.open : undefined}
+      aria-controls={ui.mode === "drawer" ? "assistant-panel" : undefined}
+      onClick={() =>
+        ui.mode === "drawer" ? ui.setOpen(!ui.open) : ui.openAssistant()
+      }
       className={`ac-btn-ghost inline-flex items-center gap-1.5 ${
-        ui.open ? "bg-primary-soft text-primary" : ""
+        active ? "bg-primary-soft text-primary" : ""
       }`}
     >
       <svg
