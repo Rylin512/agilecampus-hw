@@ -150,12 +150,15 @@ export function FilePreviewModal({
   file,
   onClose,
   edit,
+  headerAction,
   versionSidebar,
 }: {
   file: PreviewFile;
   onClose: () => void;
   /** 任务附件/项目附件中心传入来源；私信、助手文件保持只读 */
   edit?: { sourceType: string; sourceId: string } | null;
+  /** 可选：顶栏自定义扩展动作（如项目 Skill「AI 归纳精简」） */
+  headerAction?: React.ReactNode;
   /** 资源库文件：右侧历史版本 + 操作日志 */
   versionSidebar?: PreviewVersionSidebar | null;
 }) {
@@ -389,6 +392,7 @@ export function FilePreviewModal({
             {file.filename}
           </span>
           <span className="hidden shrink-0 text-xs text-ink-faint sm:inline">{fmtSize(file.size)}</span>
+          {headerAction}
           {edit && editInfo?.editable && (
             <EditDocumentButton sourceType={edit.sourceType} sourceId={edit.sourceId} />
           )}

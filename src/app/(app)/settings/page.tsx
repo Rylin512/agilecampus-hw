@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { listApiTokens } from "@/lib/api-token";
@@ -19,12 +20,15 @@ import { BUILTIN_SKILLS } from "@/lib/agent/skill-builtins";
 import { listMySkills } from "@/lib/skill";
 import { McpHub, type McpHubTool } from "@/components/mcp-hub";
 import { TokenManager, type TokenRow } from "./token-manager";
+import { normalizeSettingsTab, SETTINGS_TABS } from "../nav-items";
 
 // 「AI配置」页装两类东西：右侧助手的设置（记忆条数 + 个人上下文）与个人访问令牌。
 // 助手设置原先藏在工作台助手卡片右上角的「设置」里，2026-10 助手改成右侧常驻面板后并入本页。
 // 时区与飞书绑定在顶栏「设置」菜单的小窗里；令牌原先是独立的 /settings/tokens，
 // 也已并入本页（老路由留作跳转）。飞书 OAuth 绑定完成后仍回跳本页（?feishu=...）。
 // 2026-12 起令牌带治理策略（执行模式 + 权限域），页面下方多了一块「开放控制台」。
+// 页面按 ?tab= 分模块渲染（assistant/skills/tokens/mcp，缺省 assistant）：
+// 顶栏「AI配置 ▾」下拉、移动端菜单与页内胶囊 Tab 共用 nav-items 的 SETTINGS_TABS。
 const FEISHU_NOTICE: Record<string, { text: string; ok: boolean }> = {
   bound: { text: "飞书绑定成功。", ok: true },
   state_error: { text: "绑定校验失败，请重试。", ok: false },
@@ -35,12 +39,13 @@ const FEISHU_NOTICE: Record<string, { text: string; ok: boolean }> = {
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ feishu?: string }>;
+  searchParams: Promise<{ feishu?: string; tab?: string | string[] }>;
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
 
-  const { feishu } = await searchParams;
+  const { feishu, tab: tabParam } = await searchParams;
+  const tab = normalizeSettingsTab(tabParam);
   const notice = feishu ? FEISHU_NOTICE[feishu] : null;
 
   // 令牌列表的时间按**用户自己的**时区显示
@@ -101,12 +106,34 @@ export default async function SettingsPage({
 
   return (
     <main className="mx-auto max-w-5xl space-y-8 py-5 sm:py-8">
-      <header className="space-y-1">
-        <h1 className="font-display text-2xl font-semibold text-ink">AI配置</h1>
-        <p className="text-sm text-ink-soft">
-          右侧 AI 助手的记忆与个人背景，以及供外部智能体使用的个人访问令牌与 MCP 开放控制台。
-        </p>
-      </header>
+      <div className="space-y-4">
+        <header className="space-y-1">
+          <h1 className="font-display text-2xl font-semibold text-ink">AI配置</h1>
+          <p className="text-sm text-ink-soft">
+            右侧 AI 助手的记忆与个人背景，以及供外部智能体使用的个人访问令牌与 MCP 开放控制台。
+          </p>
+        </header>
+
+        <nav aria-label="AI配置模块" className="flex flex-wrap items-center gap-1.5">
+          {SETTINGS_TABS.map((item) => {
+            const isActive = item.key === tab;
+            return (
+              <Link
+                key={item.key}
+                href={item.href}
+                aria-current={isActive ? "page" : undefined}
+                className={`rounded-full px-3.5 py-1.5 text-sm transition-colors duration-300 ${
+                  isActive
+                    ? "bg-primary-soft font-medium text-primary"
+                    : "text-ink-soft hover:bg-primary-soft hover:text-primary"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
 
       {notice && (
         <p
@@ -118,6 +145,7 @@ export default async function SettingsPage({
         </p>
       )}
 
+      {tab === "assistant" && (
       <section className="space-y-4">
         <div className="space-y-1">
           <h2 className="font-display text-lg font-semibold text-ink">AI 助手</h2>
@@ -142,7 +170,9 @@ export default async function SettingsPage({
           </div>
         </div>
       </section>
+      )}
 
+      {tab === "skills" && (
       <section className="space-y-4">
         <div className="space-y-1">
           <h2 className="font-display text-lg font-semibold text-ink">技能</h2>
@@ -161,7 +191,9 @@ export default async function SettingsPage({
           />
         </div>
       </section>
+      )}
 
+      {tab === "tokens" && (
       <section className="space-y-4">
         <div className="space-y-1">
           <h2 className="font-display text-lg font-semibold text-ink">个人访问令牌</h2>
@@ -178,7 +210,9 @@ export default async function SettingsPage({
           baseUrl={siteUrl}
         />
       </section>
+      )}
 
+      {tab === "mcp" && (
       <section className="space-y-4">
         <div className="space-y-1">
           <h2 className="font-display text-lg font-semibold text-ink">开放控制台</h2>
@@ -198,6 +232,7 @@ export default async function SettingsPage({
           tasks={myTasks.map((t) => ({ id: t.id, title: t.title, projectName: t.projectName }))}
         />
       </section>
+      )}
     </main>
   );
 }

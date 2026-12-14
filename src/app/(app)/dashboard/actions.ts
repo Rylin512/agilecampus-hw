@@ -11,7 +11,8 @@ import {
   type ApprovalHistoryRow,
 } from "@/lib/approval";
 import { DECISION_NOTE_MAX_LENGTH } from "@/lib/approval-view";
-import { AppError } from "@/lib/errors";
+import { AppError, ForbiddenError } from "@/lib/errors";
+import { togglePersonalTaskPin } from "@/lib/task";
 import { revalidatePath } from "next/cache";
 
 export type SaveDashboardLayoutResult = SaveLayoutResult;
@@ -85,6 +86,40 @@ export async function listMyApprovalHistoryAction(): Promise<ApprovalHistoryResu
   try {
     return { ok: true, data: await listMyApprovalHistory(session.user.id) };
   } catch (e) {
+    if (e instanceof AppError) return { error: e.message };
+    throw e;
+  }
+}
+
+// —— 工作台个人任务置顶（仅当前登录用户本人可见，绝不影响项目页置顶）——
+
+export type TogglePinResult =
+  | { ok: true; pinned: boolean; pinnedAt: string | null }
+  | { error: string; status?: number };
+
+const togglePersonalPinSchema = z.object({
+  taskId: z.uuid(),
+});
+
+export async function togglePersonalTaskPinAction(input: {
+  taskId: string;
+}): Promise<TogglePinResult> {
+  const session = await auth();
+  if (!session?.user) return { error: "请先登录", status: 401 };
+
+  const parsed = togglePersonalPinSchema.safeParse(input);
+  if (!parsed.success) return { error: "参数无效", status: 400 };
+
+  try {
+    const res = await togglePersonalTaskPin(session.user.id, parsed.data.taskId);
+    revalidatePath("/dashboard");
+    return {
+      ok: true,
+      pinned: res.pinned,
+      pinnedAt: res.pinnedAt ? res.pinnedAt.toISOString() : null,
+    };
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { error: e.message, status: 403 };
     if (e instanceof AppError) return { error: e.message };
     throw e;
   }

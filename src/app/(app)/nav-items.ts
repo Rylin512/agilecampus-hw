@@ -9,6 +9,24 @@ export const NAV_ITEMS = [
   { key: "/settings", href: "/settings", label: "AI配置" },
 ] as const;
 
+// 「AI配置」页内的四个模块：顶栏下拉、移动端菜单与页内胶囊 Tab 共用这一份定义，
+// 用 ?tab= 查询参数切换（不拆子路由）。非法或缺省值统一回退到 assistant。
+export const SETTINGS_TABS = [
+  { key: "assistant", href: "/settings?tab=assistant", label: "助手与记忆" },
+  { key: "skills", href: "/settings?tab=skills", label: "个人技能" },
+  { key: "tokens", href: "/settings?tab=tokens", label: "访问令牌" },
+  { key: "mcp", href: "/settings?tab=mcp", label: "开放控制台" },
+] as const;
+
+export type SettingsTabKey = (typeof SETTINGS_TABS)[number]["key"];
+
+export function normalizeSettingsTab(
+  value: string | string[] | null | undefined,
+): SettingsTabKey {
+  const v = Array.isArray(value) ? value[0] : value;
+  return SETTINGS_TABS.some((t) => t.key === v) ? (v as SettingsTabKey) : "assistant";
+}
+
 // 当前路径落在哪个导航分区（含子页）
 export function activeNavKey(pathname: string): string {
   // 团队资源库也归到「资源库」分区，而不是「我的团队」

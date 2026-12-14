@@ -7,7 +7,7 @@ import {
   formatSourceText,
   getShieldSummary,
 } from "./ghost-task-card";
-import { IconCheck, IconShield, IconUndo } from "./ghost-icons";
+import { IconCheck, IconLayers, IconShield, IconUndo } from "./ghost-icons";
 
 export function GroupProposalCard({
   proposal,
@@ -79,6 +79,15 @@ export function GroupProposalCard({
         {diffSummary && (
           <p className="ghost-diff-strip mt-2" title={diffSummary}>
             {diffSummary}
+          </p>
+        )}
+        {proposal.skillArchiveTarget && (
+          <p
+            className="mt-1.5 flex items-center gap-1.5 text-[11px] text-ink-soft"
+            title={`归档至：${proposal.skillArchiveTarget}`}
+          >
+            <IconLayers className="h-3 w-3 shrink-0 text-ink-faint" />
+            <span className="truncate">归档至：{proposal.skillArchiveTarget}</span>
           </p>
         )}
 

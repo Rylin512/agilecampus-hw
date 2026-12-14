@@ -291,11 +291,12 @@ export const teamMembers = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     role: teamRoleEnum("role").notNull().default("student"),
-    // 审批权限（按人勾选，管理员在权限页授予；admin 角色天然拥有全部三项，
-    // 不依赖这三列——防唯一管理员把自己锁死）。加入团队默认全不勾。
+    // 团队权限（按人勾选，管理员在权限页授予；admin 角色天然拥有全部权限，
+    // 不依赖这些列——防唯一管理员把自己锁死）。加入团队默认全不勾。
     canApproveTaskDone: boolean("can_approve_task_done").notNull().default(false),
     canApproveResource: boolean("can_approve_resource").notNull().default(false),
     canAcceptProject: boolean("can_accept_project").notNull().default(false),
+    canPinProjectTask: boolean("can_pin_project_task").notNull().default(false),
     createdAt: dbTimestampNow("created_at").notNull(),
   },
   (t) => [uniqueIndex("team_members_team_user_unique").on(t.teamId, t.userId)],
@@ -378,6 +379,8 @@ export const tasks = pgTable(
     // 关掉后学生把任务拖到「已完成」即直接完成，不再生成完成申请。
     requireApproval: boolean("require_approval").notNull().default(true),
     sortOrder: doublePrecision("sort_order").notNull().default(0),
+    // 项目页团队置顶时刻（所有人可见）：NULL = 未置顶；非 NULL = 已置顶，按倒序排在列首
+    pinnedAt: dbTimestamp("pinned_at"),
     createdAt: dbTimestampNow("created_at").notNull(),
     updatedAt: dbTimestampNow("updated_at").notNull(),
   },
@@ -385,6 +388,25 @@ export const tasks = pgTable(
     index("tasks_project_idx").on(t.projectId),
     index("tasks_assignee_idx").on(t.assigneeId),
     index("tasks_parent_idx").on(t.parentTaskId),
+  ],
+);
+
+// 工作台个人置顶（仅自己可见）：与 tasks.pinnedAt（项目页团队置顶）完全独立、互不影响。
+// 联合主键 (user_id, task_id)，删用户或删任务时级联清理。
+export const userTaskPins = pgTable(
+  "user_task_pins",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    pinnedAt: dbTimestampNow("pinned_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.taskId] }),
+    index("user_task_pins_task_idx").on(t.taskId),
   ],
 );
 

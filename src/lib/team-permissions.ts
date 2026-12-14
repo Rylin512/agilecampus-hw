@@ -1,9 +1,10 @@
 /**
- * 团队审批权限：三按一勾的模型（权限页给每个成员勾选）。
+ * 团队权限：按人勾选的模型（权限页给每个成员勾选）。
  *
  * - task_done   审核任务完成申请
  * - resource    审核资源占用
  * - project     审核项目结题验收（含在项目页直接结题）
+ * - pin_task    项目看板置顶（团队作用域，所有人可见）
  *
  * 有效权限 = admin 角色（天然全有，防唯一管理员把自己锁死）或对应勾选值。
  * 审批权从「角色」改为「按人授予」：老师不再因角色自动拥有审批权，由管理员显式勾选。
@@ -15,34 +16,40 @@ import { AppError, ForbiddenError } from "./errors";
 import { getTeamMembership } from "./team";
 
 // 权限短名：server action 的入参枚举与权限页列头共用
-export const TEAM_PERMISSIONS = ["task_done", "resource", "project"] as const;
+export const TEAM_PERMISSIONS = ["task_done", "resource", "project", "pin_task"] as const;
 export type TeamPermission = (typeof TEAM_PERMISSIONS)[number];
 
 export const PERMISSION_LABELS: Record<TeamPermission, string> = {
   task_done: "审核任务完成申请",
   resource: "审核资源占用",
   project: "审核项目结题验收",
+  pin_task: "项目看板置顶",
 };
 
-/** team_members 行上的三个权限列（getTeamMembership 返回整行，天然满足） */
+/** team_members 行上的权限列（getTeamMembership 返回整行，天然满足） */
 type PermissionColumns = {
   canApproveTaskDone: boolean;
   canApproveResource: boolean;
   canAcceptProject: boolean;
+  canPinProjectTask?: boolean;
 };
 
 const COLUMN_BY_PERMISSION: Record<TeamPermission, keyof PermissionColumns> = {
   task_done: "canApproveTaskDone",
   resource: "canApproveResource",
   project: "canAcceptProject",
+  pin_task: "canPinProjectTask",
 };
 
 export function effectivePermissions(role: TeamRole, cols: PermissionColumns) {
-  if (role === "admin") return { taskDone: true, resource: true, project: true };
+  if (role === "admin") {
+    return { taskDone: true, resource: true, project: true, pinTask: true };
+  }
   return {
     taskDone: cols.canApproveTaskDone,
     resource: cols.canApproveResource,
     project: cols.canAcceptProject,
+    pinTask: Boolean(cols.canPinProjectTask),
   };
 }
 
@@ -52,7 +59,7 @@ export function hasPermission(
   perm: TeamPermission,
 ): boolean {
   if (role === "admin") return true;
-  return cols[COLUMN_BY_PERMISSION[perm]];
+  return Boolean(cols[COLUMN_BY_PERMISSION[perm]]);
 }
 
 /** 我在本团队的有效权限；非成员返回 null */
@@ -75,6 +82,7 @@ export async function listPermissionHolders(
       canApproveTaskDone: teamMembers.canApproveTaskDone,
       canApproveResource: teamMembers.canApproveResource,
       canAcceptProject: teamMembers.canAcceptProject,
+      canPinProjectTask: teamMembers.canPinProjectTask,
     })
     .from(teamMembers)
     .where(eq(teamMembers.teamId, teamId));
@@ -93,6 +101,7 @@ export async function listMembersWithPermissions(teamId: string) {
       canApproveTaskDone: teamMembers.canApproveTaskDone,
       canApproveResource: teamMembers.canApproveResource,
       canAcceptProject: teamMembers.canAcceptProject,
+      canPinProjectTask: teamMembers.canPinProjectTask,
     })
     .from(teamMembers)
     .innerJoin(users, eq(teamMembers.userId, users.id))

@@ -16,25 +16,28 @@ export type PermissionMember = {
   canApproveTaskDone: boolean;
   canApproveResource: boolean;
   canAcceptProject: boolean;
+  canPinProjectTask: boolean;
   /** 折算后的有效权限（admin 已是全有） */
-  permissions: { taskDone: boolean; resource: boolean; project: boolean };
+  permissions: { taskDone: boolean; resource: boolean; project: boolean; pinTask: boolean };
 };
 
 const COLUMNS: { key: TeamPermission; label: string }[] = [
   { key: "task_done", label: "审核任务完成申请" },
   { key: "resource", label: "审核资源占用" },
   { key: "project", label: "审核项目结题验收" },
+  { key: "pin_task", label: "项目看板置顶" },
 ];
 
 // 权限短名（action 入参）→ 有效权限对象的键名
-const PERM_KEY: Record<TeamPermission, "taskDone" | "resource" | "project"> = {
+const PERM_KEY: Record<TeamPermission, "taskDone" | "resource" | "project" | "pinTask"> = {
   task_done: "taskDone",
   resource: "resource",
   project: "project",
+  pin_task: "pinTask",
 };
 
 /**
- * 权限矩阵表：行 = 成员，列 = 三项审核权限。
+ * 权限矩阵表：行 = 成员，列 = 四项团队权限。
  * 管理员行天然全有（勾选态、禁用）；其余行仅团队管理员可切换，
  * 点选即提交（乐观更新 + 整页回流），失败回弹并提示。
  */
@@ -81,10 +84,10 @@ export function PermissionTable({
   }
 
   return (
-    <div className="ac-card p-0">
+    <div className="ac-card isolate overflow-hidden p-0">
       {error && <p className="px-4 pt-3 text-sm text-high">{error}</p>}
-      {/* 手机上三列表头超出屏宽，给一句滑动提示再交给横向滚动容器 */}
-      <p className="px-4 pt-3 text-xs text-ink-faint sm:hidden">左右滑动表格可查看全部三项权限</p>
+      {/* 手机上四列表头超出屏宽，给一句滑动提示再交给横向滚动容器 */}
+      <p className="px-4 pt-3 text-xs text-ink-faint sm:hidden">左右滑动表格可查看全部四项权限</p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>

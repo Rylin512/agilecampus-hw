@@ -35,12 +35,14 @@ export type LibraryVersionNote =
   | "manual"
   | "autosave"
   | "restore"
-  | "save_as";
+  | "save_as"
+  | "skill_append"
+  | "ai_distill";
 
 export type LibrarySyncMode = "live" | "snapshot";
 
 /** 默认文件夹的稳定键（名称是展示文案，键用于服务端定位） */
-export type DefaultFolderKey = "task" | "dm" | "group" | "agent" | "manual";
+export type DefaultFolderKey = "task" | "dm" | "group" | "agent" | "manual" | "skill";
 
 export const DEFAULT_FOLDER_NAMES: Record<
   LibraryKind,
@@ -57,6 +59,7 @@ export const DEFAULT_FOLDER_NAMES: Record<
     task: "任务附件",
     group: "群文件",
     manual: "手动上传",
+    skill: "项目 Skill",
   },
 };
 
@@ -79,6 +82,8 @@ export const NOTE_LABELS: Record<string, string> = {
   restore: "恢复历史",
   save_as: "另存为",
   upload: "上传",
+  skill_append: "群聊沉淀",
+  ai_distill: "AI 归纳精简",
 };
 
 export type LibraryFolderView = {
@@ -108,6 +113,8 @@ export type LibraryItemView = {
   versionCount: number;
   /** 绑定来源的同步模式集合（live 优先展示） */
   live: boolean;
+  /** 若该条目绑定为项目 Skill 资产（library_source_links.sourceType = 'project_skill'），对应项目 ID */
+  skillProjectId?: string | null;
   /** 搜索结果显示用：所在文件夹路径 */
   folderPath?: string;
 };

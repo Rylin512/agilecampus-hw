@@ -1,13 +1,56 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { FolderIcon } from "@/components/file-type-icon";
-import { activeNavKey, NAV_ITEMS } from "./nav-items";
+import {
+  activeNavKey,
+  NAV_ITEMS,
+  normalizeSettingsTab,
+  SETTINGS_TABS,
+} from "./nav-items";
 
 type LibraryTeam = { id: string; name: string };
+
+// 「AI配置」的四个模块入口：像团队资源库那样缩进挂在主入口下方，
+// 单独抽成子组件读 ?tab= 高亮当前模块，并由 Suspense 包住（理由同 nav-links）。
+function MobileSettingsLinks({
+  isSettingsPage,
+  onClose,
+}: {
+  isSettingsPage: boolean;
+  onClose: () => void;
+}) {
+  const searchParams = useSearchParams();
+  const currentTab = normalizeSettingsTab(searchParams.get("tab"));
+  return (
+    <>
+      {SETTINGS_TABS.map((tab) => {
+        const isCurrent = isSettingsPage && tab.key === currentTab;
+        return (
+          <Link
+            key={tab.key}
+            href={tab.href}
+            onClick={onClose}
+            aria-current={isCurrent ? "page" : undefined}
+            className={`flex min-h-10 items-center justify-between rounded-field px-2 text-sm transition-colors ${
+              isCurrent
+                ? "bg-primary-soft font-medium text-primary"
+                : "text-ink-soft hover:bg-primary-soft hover:text-primary"
+            }`}
+          >
+            {tab.label}
+            {isCurrent && (
+              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-primary" />
+            )}
+          </Link>
+        );
+      })}
+    </>
+  );
+}
 
 // 手机端导航：顶栏放不下多个分区（390px 下会竖排折字），收进左上角的菜单里。
 // 只在 <640px 出现（sm:hidden）；桌面端仍用 nav-links 的胶囊。
@@ -114,6 +157,32 @@ export function MobileNav({ libraryTeams }: { libraryTeams: LibraryTeam[] }) {
                             </Link>
                           ))
                         )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (item.key === "/settings") {
+                  return (
+                    <div key={item.key}>
+                      <Link
+                        href="/settings?tab=assistant"
+                        onClick={() => setOpen(false)}
+                        aria-current={isActive ? "page" : undefined}
+                        className={rowClass(isActive)}
+                      >
+                        {item.label}
+                        {isActive && (
+                          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-primary" />
+                        )}
+                      </Link>
+                      <div className="mb-1 ml-4 border-l border-line pl-2">
+                        <Suspense fallback={null}>
+                          <MobileSettingsLinks
+                            isSettingsPage={pathname === "/settings"}
+                            onClose={() => setOpen(false)}
+                          />
+                        </Suspense>
                       </div>
                     </div>
                   );

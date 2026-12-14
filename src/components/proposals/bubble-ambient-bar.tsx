@@ -56,6 +56,8 @@ export function BubbleAmbientBar({
   onRollback?: (proposalId: string) => void;
 }) {
   const { taskTitle, metaText, hasSkillDraft } = extractAmbientSummary(proposal);
+  const isPureSkillDraft =
+    hasSkillDraft && proposal.operations.every((op) => op.kind === "create_skill_draft");
   const isPending = proposal.status === "pending";
   const isCommitted = proposal.status === "committed";
   const isRejected = proposal.status === "rejected";
@@ -67,24 +69,34 @@ export function BubbleAmbientBar({
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-ink-soft">
             <IconSpark className="h-3 w-3 shrink-0" />
-            <span>捕捉到口头分工</span>
+            <span>{isPureSkillDraft ? "捕捉到团队共识" : "捕捉到口头分工"}</span>
           </span>
           <span className="text-ink-faint">·</span>
           <span className="min-w-0 truncate text-xs font-medium text-ink" title={taskTitle}>
             {taskTitle}
           </span>
           {metaText && <span className="text-[11px] text-ink-faint">· {metaText}</span>}
-          {/* P1 预留：沉淀为团队 Skill 轻标签 */}
+          {/* 沉淀为团队 Skill 轻标签 */}
           <span
             className={`ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] ${
               hasSkillDraft ? "text-primary" : "text-ink-faint"
             }`}
-            title="支持将高频分工模板沉淀为团队 Skill"
+            title="支持将高频分工与共识沉淀为团队项目 Skill"
           >
             <IconLayers className="h-3 w-3 shrink-0" />
-            <span>沉淀为团队 Skill</span>
+            <span>沉淀为项目 Skill</span>
           </span>
         </div>
+
+        {proposal.skillArchiveTarget && (
+          <p
+            className="mt-1 flex items-center gap-1 text-[11px] text-ink-faint"
+            title={`归档至：${proposal.skillArchiveTarget}`}
+          >
+            <IconLayers className="h-3 w-3 shrink-0" />
+            <span className="truncate">归档至：{proposal.skillArchiveTarget}</span>
+          </p>
+        )}
 
         {/* 第 2 行：紧凑操作栏 */}
         <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -96,13 +108,23 @@ export function BubbleAmbientBar({
                 onClick={() => onCommit(proposal.id)}
                 title={
                   proposal.guardrailReport.passed
-                    ? "一键创建任务并上看板"
+                    ? isPureSkillDraft
+                      ? "批准沉淀并写入项目 SKILL.md"
+                      : "一键创建任务并上看板"
                     : "存在护栏拦截项，请查看详情"
                 }
                 className="ghost-btn ghost-btn--soft-primary px-2 py-0.5 text-[11px]"
               >
                 <IconBoardPush className="h-3 w-3 shrink-0" />
-                <span>{busy ? "上看板中…" : "一键上看板"}</span>
+                <span>
+                  {busy
+                    ? isPureSkillDraft
+                      ? "沉淀中…"
+                      : "上看板中…"
+                    : isPureSkillDraft
+                      ? "批准沉淀"
+                      : "一键上看板"}
+                </span>
               </button>
               <button
                 type="button"
@@ -125,7 +147,7 @@ export function BubbleAmbientBar({
             <>
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-soft">
                 <IconCheck className="h-3 w-3 shrink-0" />
-                <span>已上看板</span>
+                <span>{isPureSkillDraft ? "已沉淀" : "已上看板"}</span>
               </span>
               {rollbackSec != null && rollbackSec > 0 && onRollback && (
                 <button

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ProjectSkillShortcut } from "./project-skill-shortcut";
 
 type NavKey =
   | "timeline"
@@ -100,6 +101,7 @@ export function ProjectNav({
           {item.label}
         </Link>
       ))}
+      <ProjectSkillShortcut projectId={projectId} />
     </nav>
   );
 }

@@ -298,6 +298,47 @@ h1.font-display {
     border-radius: var(--radius-card);
   }
 
+  /* 看板任务置顶按钮与只读标：浅色 Soft UI 靛蓝高亮，未置顶微弱/悬停显现 */
+  .task-pin-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    color: var(--color-ink-faint);
+    opacity: 0.34;
+    transition:
+      opacity 0.2s ease,
+      color 0.2s ease,
+      background-color 0.2s ease,
+      transform 0.2s ease;
+  }
+  .group:hover .task-pin-btn,
+  .task-pin-btn:focus-visible {
+    opacity: 0.85;
+  }
+  .task-pin-btn:hover {
+    opacity: 1;
+    color: var(--color-primary);
+    background-color: var(--color-primary-soft);
+  }
+  .task-pin-btn.is-pinned {
+    opacity: 1;
+    color: var(--color-primary);
+    background-color: var(--color-primary-soft);
+  }
+  .task-pin-readonly {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.375rem;
+    height: 1.375rem;
+    border-radius: 999px;
+    color: var(--color-primary);
+    opacity: 0.72;
+  }
+
   /* 表单控件：雾灰底、无描边、16px 圆角 */
   .ac-field {
     width: 100%;
@@ -1007,4 +1048,21 @@ html[data-ui="glass"] table tbody tr {
 }
 html[data-ui="glass"] table tbody tr:hover {
   background-color: rgba(255, 255, 255, 0.04);
+}
+
+/* 暗夜玻璃模式：置顶图标高亮使用香槟金 */
+html[data-ui="glass"] .task-pin-btn {
+  color: var(--color-ink-faint);
+}
+html[data-ui="glass"] .task-pin-btn:hover {
+  color: var(--color-champagne);
+  background-color: rgba(228, 184, 99, 0.14);
+}
+html[data-ui="glass"] .task-pin-btn.is-pinned {
+  color: var(--color-champagne);
+  background-color: rgba(228, 184, 99, 0.16);
+}
+html[data-ui="glass"] .task-pin-readonly {
+  color: var(--color-champagne);
+  opacity: 0.78;
 }

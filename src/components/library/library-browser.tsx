@@ -40,6 +40,7 @@ import {
 } from "@/app/(app)/library/actions";
 import { FolderTree } from "./folder-tree";
 import { LibraryPreviewDialog } from "./library-preview-dialog";
+import { ProjectSkillDistillModal } from "./project-skill-distill-modal";
 
 const OPERATION_LABEL: Record<string, string> = {
   item_created: "创建了文件",
@@ -64,6 +65,10 @@ const OPERATION_LABEL: Record<string, string> = {
   folder_renamed: "重命名了文件夹",
   folder_deleted: "删除了文件夹",
   live_follow_detached: "停止跟随来源",
+  skill_initialized: "初始化了项目 Skill",
+  skill_appended: "沉淀了群聊共识",
+  skill_distilled: "执行了 AI 归纳精简",
+  skill_rollback: "回滚了项目 Skill 沉淀",
 };
 
 const SORT_LABELS: Record<LibrarySortField, string> = {
@@ -204,6 +209,7 @@ export function LibraryBrowser({
   const [error, setError] = useState("");
   const [search, setSearch] = useState(view.query.q);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [distillProjectId, setDistillProjectId] = useState<string | null>(null);
   const [moveItem, setMoveItem] = useState<LibraryItemView | null>(null);
   const [moveFolders, setMoveFolders] = useState<FolderOption[]>([]);
   const [moveDest, setMoveDest] = useState<string | null>(null);
@@ -745,6 +751,15 @@ export function LibraryBrowser({
                     {fmtSize(item.size)}
                   </span>
                   <div className="pointer-events-none relative z-10 flex flex-wrap justify-end gap-2 text-xs [&>*]:pointer-events-auto">
+                    {view.canEdit && item.skillProjectId && (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-primary underline"
+                        onClick={() => setDistillProjectId(item.skillProjectId ?? null)}
+                      >
+                        AI 归纳精简
+                      </button>
+                    )}
                     {view.canEdit && editInfo.editable && (
                       <EditDocumentButton
                         sourceType="library_item"
@@ -823,6 +838,14 @@ export function LibraryBrowser({
           itemId={previewId}
           timeZone={timeZone}
           onClose={() => setPreviewId(null)}
+        />
+      )}
+
+      {distillProjectId && (
+        <ProjectSkillDistillModal
+          projectId={distillProjectId}
+          autoStartDistill
+          onClose={() => setDistillProjectId(null)}
         />
       )}
 

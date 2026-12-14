@@ -159,6 +159,7 @@ export async function loadDashboardData(
     const a = approvalSummaries.get(t.id);
     return {
       ...t,
+      personalPinnedAt: t.personalPinnedAt ? t.personalPinnedAt.toISOString() : null,
       ...(p ? { subTotal: p.total, subDone: p.done } : {}),
       ...(a
         ? {

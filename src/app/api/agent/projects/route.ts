@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authenticateBearer, unauthorized, mapAgentError } from "@/lib/agent-auth";
 import { createProject, listMyProjects } from "@/lib/project";
+import { ensureProjectSkillFile } from "@/lib/library/project-skill";
 
 // CC 读取：列出令牌主人参与的全部项目（跨团队）。
 export async function GET(req: Request) {
@@ -47,6 +48,7 @@ export async function POST(req: Request) {
   try {
     const { teamId, ...input } = parsed.data;
     const project = await createProject(userId, teamId, input);
+    await ensureProjectSkillFile(project.id, userId).catch(() => {});
     return NextResponse.json({ id: project.id, name: project.name, status: project.status });
   } catch (e) {
     return mapAgentError(e, "[POST /api/agent/projects]");
