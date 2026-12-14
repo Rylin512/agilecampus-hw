@@ -9,7 +9,8 @@ type Ctx = { params: Promise<{ fileId: string }> };
 
 // 下载：只有文件主人能取（agent_files 没有项目/会话共享语义）。
 // 恒为 attachment 响应 + nosniff：不允许 HTML/SVG 借这个口子内联执行。
-// MIME 固定 octet-stream，避免浏览器按扩展名把不可信内容渲染出来。
+// MIME 除图片外固定 octet-stream，避免浏览器按扩展名把不可信内容渲染出来；
+// 图片放行真实 mime，只为让附件 chip 的 <img> 缩略图渲染得出来。
 export async function GET(_req: Request, ctx: Ctx) {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: "未登录" }, { status: 401 });
@@ -20,7 +21,10 @@ export async function GET(_req: Request, ctx: Ctx) {
 
   try {
     const file = await getAgentFileForDownload(session.user.id, fileId);
-    return attachmentFileResponse(file, { mimeType: "application/octet-stream" });
+    const isImage = (file.mimeType ?? "").startsWith("image/");
+    return attachmentFileResponse(file, {
+      mimeType: isImage ? file.mimeType : "application/octet-stream",
+    });
   } catch (e) {
     if (e instanceof AppError) return NextResponse.json({ error: e.message }, { status: 404 });
     throw e;
