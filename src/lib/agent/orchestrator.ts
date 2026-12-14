@@ -13,8 +13,8 @@ import {
   type ToolTraceEntry,
 } from "./conversation";
 import { getAiHistoryLimit } from "./memory";
-import { getModel } from "./model";
-import { modelIdentityPrompt } from "./model-identity";
+import { runWithModelFallback } from "./model";
+import { modelIdentityPrompt, modelIdentityPromptFor } from "./model-identity";
 import { DRAFT_TOOL_LABELS } from "./continuation";
 import { isNavigationEnvelope } from "./navigation";
 import { isFileOpenEnvelope } from "./file-open";
@@ -386,18 +386,36 @@ export async function runAgentTurn(params: RunAgentTurnParams) {
   const skillBlock =
     scope.kind === "personal" ? await buildSkillCatalogBlock(actorId) : "";
 
-  const result = await generateText({
-    model: model ?? getModel(),
-    system: `${SYSTEM_PREAMBLE}\n\n${modelIdentityPrompt()}\n\n${scopeNote}\n\n${HISTORY_NOTE}\n\n${
-      skillBlock ? `${skillBlock}\n\n` : ""
-    }${snapshot}`,
-    tools,
-    // 多动作回合要给足工具步数（读→写→再读→再写→收尾文本）；它只是上限，不逼模型多调
-    stopWhen: stepCountIs(8),
-    // 设计 §6.4：不自动重试——覆盖 AI SDK 默认 maxRetries=2，失败即如实呈报
-    maxRetries: 0,
-    messages: [...history, { role: "user", content: userContent }],
-  });
+  // 模型身份说明要跟着**实际用上的** provider 走：盘古挂了回退到 DeepSeek 时，
+  // 助手不能还自称盘古。所以把身份说明放进 run 里，用这次真正拿到的那家拼。
+  const baseSystem = `${SYSTEM_PREAMBLE}\n\n${scopeNote}\n\n${HISTORY_NOTE}\n\n${
+    skillBlock ? `${skillBlock}\n\n` : ""
+  }${snapshot}`;
+
+  // 注入的 model（测试用 Mock）不做回退；生产走 runWithModelFallback：
+  // 首选 provider 报可回退故障时自动换另一套 API 重试这一次。
+  const result = model
+    ? await generateText({
+        model,
+        system: `${baseSystem}\n\n${modelIdentityPrompt()}`,
+        tools,
+        stopWhen: stepCountIs(8),
+        maxRetries: 0,
+        messages: [...history, { role: "user", content: userContent }],
+      })
+    : await runWithModelFallback((resolvedModel, resolvedConfig) =>
+        generateText({
+          model: resolvedModel,
+          system: `${baseSystem}\n\n${modelIdentityPromptFor(resolvedConfig)}`,
+          tools,
+          // 多动作回合要给足工具步数（读→写→再读→再写→收尾文本）；它只是上限，不逼模型多调
+          stopWhen: stepCountIs(8),
+          // 设计 §6.4：不自动重试——覆盖 AI SDK 默认 maxRetries=2，失败即如实呈报。
+          // 跨 provider 的回退由 runWithModelFallback 负责，这里仍是 0。
+          maxRetries: 0,
+          messages: [...history, { role: "user", content: userContent }],
+        }),
+      );
 
   // 工具轨迹：逐步展开 toolCalls 与对应 toolResults
   const toolTrace: ToolTraceEntry[] = result.steps.flatMap((step) =>

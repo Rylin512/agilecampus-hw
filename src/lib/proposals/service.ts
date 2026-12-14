@@ -19,7 +19,7 @@ import { applyTaskSuccessorDelta } from "@/lib/task";
 import { endResourceUsage } from "@/lib/resource";
 import { createSkill } from "@/lib/skill";
 import { AppError, ForbiddenError } from "@/lib/errors";
-import { getModel } from "@/lib/agent/model";
+import { runWithModelFallback } from "@/lib/agent/model";
 import {
   matchGroupForProject,
   resolveProposalProjectId,
@@ -536,22 +536,25 @@ export async function maybeCreateTaskWatchProposal(input: {
 
   let draft = fallback;
   try {
-    const result = await generateText({
-      model: getModel(),
-      temperature: 0,
-      prompt: [
-        "你是华为云盘古自治守望 Bot。只根据给出的任务事实，生成一张待人类拍板的救火/复核提案。",
-        `输出 JSON：{title,reasoning,operations:[{kind:"create_task"|"create_subtask",...}]}。`,
-        "create_subtask 必须使用给定 taskId 作为 parentTaskId；不要编造不存在的 ID 或日期。",
-        "延期场景补一个高风险跟进子任务；审批提交场景补一个复核任务。最多 2 个操作。",
-        "",
-        `taskId=${task.id}`,
-        `标题=${task.title}`,
-        `状态=${task.status}`,
-        `截止日=${task.dueDate ?? "未设置"}`,
-        `触发=${input.triggerEvent}`,
-      ].join("\n"),
-    });
+    // 首选 provider 不可用时自动换另一套 API；两边都失败则用下面的 fallback 草案
+    const result = await runWithModelFallback((model) =>
+      generateText({
+        model,
+        temperature: 0,
+        prompt: [
+          "你是华为云盘古自治守望 Bot。只根据给出的任务事实，生成一张待人类拍板的救火/复核提案。",
+          `输出 JSON：{title,reasoning,operations:[{kind:"create_task"|"create_subtask",...}]}。`,
+          "create_subtask 必须使用给定 taskId 作为 parentTaskId；不要编造不存在的 ID 或日期。",
+          "延期场景补一个高风险跟进子任务；审批提交场景补一个复核任务。最多 2 个操作。",
+          "",
+          `taskId=${task.id}`,
+          `标题=${task.title}`,
+          `状态=${task.status}`,
+          `截止日=${task.dueDate ?? "未设置"}`,
+          `触发=${input.triggerEvent}`,
+        ].join("\n"),
+      }),
+    );
     draft = parseWatchDraft(result.text) ?? fallback;
   } catch {
     draft = fallback;

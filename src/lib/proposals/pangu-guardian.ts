@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { generateText } from "ai";
 import { db } from "@/db";
 import { aiProposals } from "@/db/schema";
-import { getModel } from "@/lib/agent/model";
+import { runWithModelFallback } from "@/lib/agent/model";
 import { serializeProposalRow } from "./bridge";
 import { broadcastProject } from "./events";
 import type { PanguAuditStatus } from "./types";
@@ -48,21 +48,23 @@ export async function reviewProposalWithPangu(proposalId: string): Promise<void>
   let status: PanguAuditStatus = "skipped";
   let note = "";
   try {
-    const model = getModel();
-    const result = await generateText({
-      model,
-      temperature: 0,
-      prompt: [
-        "你是 AgileCampus 的华为云盘古监理官。只审计提案是否与给出的项目事实冲突，不要改写提案。",
-        "请输出 JSON：{\"status\":\"approved\"|\"flagged\",\"note\":\"不超过120字的中文结论\"}。",
-        "只有发现实体不存在、时间倒挂、依赖成环、权限越界或明显幻觉时才 flagged。",
-        "",
-        `标题：${row.title}`,
-        `理由：${row.reasoning}`,
-        `操作：${JSON.stringify(row.operationsJson)}`,
-        `护栏报告：${JSON.stringify(row.guardrailReportJson)}`,
-      ].join("\n"),
-    });
+    // 盘古不可用时自动换另一套 API 复核；两边都失败则走下面的 skipped 降级，人工仍能拍板
+    const result = await runWithModelFallback((model) =>
+      generateText({
+        model,
+        temperature: 0,
+        prompt: [
+          "你是 AgileCampus 的华为云盘古监理官。只审计提案是否与给出的项目事实冲突，不要改写提案。",
+          "请输出 JSON：{\"status\":\"approved\"|\"flagged\",\"note\":\"不超过120字的中文结论\"}。",
+          "只有发现实体不存在、时间倒挂、依赖成环、权限越界或明显幻觉时才 flagged。",
+          "",
+          `标题：${row.title}`,
+          `理由：${row.reasoning}`,
+          `操作：${JSON.stringify(row.operationsJson)}`,
+          `护栏报告：${JSON.stringify(row.guardrailReportJson)}`,
+        ].join("\n"),
+      }),
+    );
     const audit = parseAudit(result.text);
     if (audit) {
       status = audit.status;

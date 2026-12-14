@@ -9,7 +9,7 @@ import {
   projects,
   teamMembers,
 } from "@/db/schema";
-import { getModel } from "@/lib/agent/model";
+import { runWithModelFallback } from "@/lib/agent/model";
 import { getProjectForUser } from "@/lib/project";
 import { submitProposal } from "./service";
 
@@ -162,19 +162,22 @@ export async function maybeCreateChatProposal(input: {
   if (!target) return;
 
   if (consensusCue) {
-    const skillResult = await generateText({
-      model: getModel(),
-      temperature: 0,
-      prompt: [
-        "你是 AgileCampus 的群聊技术共识沉淀器。只提取群聊中已经形成、可复用的技术做法/规范。",
-        "没有明确共识就返回 {\"shouldPropose\":false}；不要从普通讨论里脑补规范。",
-        "输出 JSON：{shouldPropose,title,reasoning,name,description,instructions}。",
-        "name ≤64 字；description ≤300 字，说明何时使用；instructions ≤20000 字，写成可执行步骤。",
-        "",
-        `群名：${group.name}`,
-        `消息：${content}`,
-      ].join("\n"),
-    });
+    // 盘古不可用时自动换另一套 API；两边都失败按下面的调用链抛出，由上层记录并跳过
+    const skillResult = await runWithModelFallback((model) =>
+      generateText({
+        model,
+        temperature: 0,
+        prompt: [
+          "你是 AgileCampus 的群聊技术共识沉淀器。只提取群聊中已经形成、可复用的技术做法/规范。",
+          "没有明确共识就返回 {\"shouldPropose\":false}；不要从普通讨论里脑补规范。",
+          "输出 JSON：{shouldPropose,title,reasoning,name,description,instructions}。",
+          "name ≤64 字；description ≤300 字，说明何时使用；instructions ≤20000 字，写成可执行步骤。",
+          "",
+          `群名：${group.name}`,
+          `消息：${content}`,
+        ].join("\n"),
+      }),
+    );
     const skill = parseSkillDraft(skillResult.text);
     if (!skill) return;
     await submitProposal({
@@ -199,19 +202,21 @@ export async function maybeCreateChatProposal(input: {
     return;
   }
 
-  const result = await generateText({
-    model: getModel(),
-    temperature: 0,
-    prompt: [
-      "你是 AgileCampus 的群聊听诊器。只提取消息中【已经明确】的分工：有交付物、责任人或有截止时间。",
-      "没有明确可执行动作就返回 {\"shouldPropose\":false}。不要补造消息里没有的信息。",
-      "输出 JSON：{shouldPropose,title,reasoning,operations:[{kind:\"create_task\",title,description?,priority?,dueDate?}]}",
-      "dueDate 必须是 YYYY-MM-DD；无法确定就省略。最多 3 个任务。",
-      "",
-      `群名：${group.name}`,
-      `消息：${content}`,
-    ].join("\n"),
-  });
+  const result = await runWithModelFallback((model) =>
+    generateText({
+      model,
+      temperature: 0,
+      prompt: [
+        "你是 AgileCampus 的群聊听诊器。只提取消息中【已经明确】的分工：有交付物、责任人或有截止时间。",
+        "没有明确可执行动作就返回 {\"shouldPropose\":false}。不要补造消息里没有的信息。",
+        "输出 JSON：{shouldPropose,title,reasoning,operations:[{kind:\"create_task\",title,description?,priority?,dueDate?}]}",
+        "dueDate 必须是 YYYY-MM-DD；无法确定就省略。最多 3 个任务。",
+        "",
+        `群名：${group.name}`,
+        `消息：${content}`,
+      ].join("\n"),
+    }),
+  );
   const draft = parseDraft(result.text);
   if (!draft) return;
 

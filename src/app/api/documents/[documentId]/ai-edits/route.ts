@@ -4,7 +4,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { getDocumentAccess } from "@/lib/documents/access";
 import { assertSameOrigin, documentErrorResponse } from "@/lib/documents/http";
-import { getModel } from "@/lib/agent/model";
+import { runWithModelFallback } from "@/lib/agent/model";
 import { ForbiddenError } from "@/lib/errors";
 
 export const runtime = "nodejs";
@@ -107,14 +107,17 @@ export async function POST(req: Request, ctx: Ctx) {
       `当前内容：\n<<<\n${content}\n>>>`,
     ].join("\n\n");
 
-    const result = await generateObject({
-      model: getModel(),
-      schema: isSheet ? cellsSchema : replacementsSchema,
-      system: isSheet ? CELL_SYSTEM : REPLACE_SYSTEM,
-      prompt,
-      temperature: 0,
-      maxRetries: 0,
-    });
+    // 首选 provider 不可用时自动换另一套 API 重试这一次（见 lib/agent/model.ts）
+    const result = await runWithModelFallback((model) =>
+      generateObject({
+        model,
+        schema: isSheet ? cellsSchema : replacementsSchema,
+        system: isSheet ? CELL_SYSTEM : REPLACE_SYSTEM,
+        prompt,
+        temperature: 0,
+        maxRetries: 0,
+      }),
+    );
 
     return NextResponse.json({
       kind: isSheet ? "cells" : "replacements",
