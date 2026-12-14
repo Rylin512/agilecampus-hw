@@ -17,6 +17,7 @@ import { userAvatarUrl } from "@/lib/user";
 import { getRailCollapsed, getRailLayout } from "@/lib/dashboard-layout-store";
 import { getApproverStatus, loadDashboardData } from "@/lib/dashboard-data";
 import { listMyTeamNames } from "@/lib/team";
+import { listMyProjects } from "@/lib/project";
 import { DashboardEditProvider } from "./dashboard/dashboard-edit-context";
 import { AppRail } from "./rail/rail";
 import { ProjTheme } from "./proj-theme";
@@ -67,6 +68,13 @@ export default async function AppLayout({
     getApproverStatus(session.user.id),
   ]);
 
+  // 助手面板的「焦点项目」下拉：只带进行中项目的 id 与名字。
+  // 这只是每一轮的上下文，不改变会话归属（personal 会话在库里不允许挂项目）。
+  const myProjects = await listMyProjects(session.user.id);
+  const assistantProjects = myProjects
+    .filter((p) => p.status === "active")
+    .map((p) => ({ id: p.id, name: p.name }));
+
   // 常驻栏：布局决定要加载哪些卡片的数据；审批人身份只影响「从未自定义」时的默认布局。
   // 工作台页面稍后读同样这批查询，React `cache()` 会在同一请求内去重。
   const [railLayout, railCollapsed] = await Promise.all([
@@ -88,6 +96,7 @@ export default async function AppLayout({
           initialConversations={assistant.conversations}
           initialActiveId={assistant.activeId}
           initialMessages={assistant.messages}
+          projects={assistantProjects}
         >
           {/* 消息系统的第二种形态：右侧浮窗（与助手同宽、互不共存）。
               tz 本来就为顶栏菜单算好了，浮窗里的消息沿用同一时区口径。 */}
