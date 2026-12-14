@@ -20,6 +20,7 @@ import {
   type DmFileInput,
 } from "./dm";
 import { deleteBlob, persistBlob } from "./blob-store";
+import { maybeCreateChatProposal } from "./proposals/chat-sentinel";
 
 // 群名长度与群规模上限（含群主）；打开会话只回最近 N 条，避免老群越聊越重
 export const GROUP_NAME_MAX = 30;
@@ -641,8 +642,9 @@ export async function sendGroupMessage(
 
   const blob = input.file ? await persistBlob(input.file, DM_ATTACHMENT_MAX_SIZE) : null;
 
+  let messageId: string;
   try {
-    await db.transaction(async (tx) => {
+    messageId = await db.transaction(async (tx) => {
       let attachmentId: string | null = input.attachmentId ?? null;
       if (attachmentId) await claimStagedAttachment(tx, actorId, attachmentId);
       if (blob) {
@@ -659,12 +661,19 @@ export async function sendGroupMessage(
           .returning({ id: dmAttachments.id });
         attachmentId = att.id;
       }
-      await tx.insert(dmGroupMessages).values({ groupId, senderId: actorId, content, attachmentId });
+      const [message] = await tx
+        .insert(dmGroupMessages)
+        .values({ groupId, senderId: actorId, content, attachmentId })
+        .returning({ id: dmGroupMessages.id });
+      return message.id;
     });
   } catch (e) {
     await deleteBlob(blob?.storageKey);
     throw e;
   }
+  // 尾部听诊钩子：不 await、不抛错，绝不改变「消息已发出」的结果。
+  void maybeCreateChatProposal({ actorId, groupId, messageId, content }).catch(() => {});
+  return messageId;
 }
 
 // —— 成员操作 ——

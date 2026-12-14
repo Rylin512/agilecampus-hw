@@ -183,36 +183,8 @@ export function serializeProposalRow(
  * 成员 A 完成后可替换为调用 `service.ts`（含 6 维真体检 + 盘古异步复核 + SSE 广播）。
  */
 export async function submitProposal(input: SubmitProposalInput): Promise<ProposalView> {
-  const projectId = await resolveProposalProjectId(input);
-  const groupId =
-    input.groupId !== undefined
-      ? input.groupId
-      : await matchGroupForProject(input.actorId, projectId);
-
-  const guardrailReport = input.guardrailReport ?? defaultStubGuardrailReport();
-  const panguAuditStatus: PanguAuditStatus =
-    input.panguAuditStatus ?? (input.source === "mcp_external" ? "pending" : "approved");
-
-  const [inserted] = await db
-    .insert(aiProposals)
-    .values({
-      projectId,
-      groupId,
-      sourceMessageId: input.sourceMessageId ?? null,
-      source: input.source,
-      agentLabel: input.agentLabel,
-      triggerEvent: input.triggerEvent,
-      triggerTaskId: input.triggerTaskId ?? extractCandidateTaskId(input),
-      actorId: input.actorId,
-      status: "pending",
-      title: input.title,
-      reasoning: input.reasoning ?? "",
-      panguAuditStatus,
-      panguAuditNote: input.panguAuditNote ?? null,
-      operationsJson: input.operations,
-      guardrailReportJson: guardrailReport,
-    })
-    .returning();
-
-  return serializeProposalRow(inserted);
+  // 动态 import：service 复用本文件的 resolveProjectId / matchGroup / serialize，
+  // 静态互相 import 会形成 ESM 环。延迟到调用期加载即可打破初始化顺序问题。
+  const { submitProposal: submit } = await import("./service");
+  return submit(input);
 }
