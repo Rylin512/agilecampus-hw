@@ -30,13 +30,24 @@ vi.mock("@/lib/auth", () => ({
 
 // 模型也 mock 掉：回放脚本 + 自增游标（同 tests/agent-orchestrator.test.ts 的注记：
 // ai 的 MockLanguageModelV2 数组回放为 1 基，故用函数式回放）。这样路由里跑的是真编排。
+// 生产走 runWithModelFallback（带跨 provider 回退），这里直接同步给回放模型、不走回退：
+// 回退逻辑本身由 tests/model-fallback.test.ts 覆盖。
 const script = vi.hoisted(() => ({ steps: [] as unknown[], cursor: 0 }));
 vi.mock("@/lib/agent/model", async () => {
   const { MockLanguageModelV2 } = await import("ai/test");
+  const replay = (model: unknown) =>
+    new MockLanguageModelV2({
+      doGenerate: async () => script.steps[script.cursor++] as never,
+    });
   return {
-    getModel: () =>
-      new MockLanguageModelV2({
-        doGenerate: async () => script.steps[script.cursor++] as never,
+    getModel: () => replay(undefined),
+    runWithModelFallback: async (run: (model: unknown, config: unknown) => Promise<unknown>) =>
+      run(replay(undefined), {
+        id: "pangu",
+        label: "华为云 MaaS（盘古）",
+        model: "openpangu-2.1-pro",
+        baseURL: "",
+        apiKey: "",
       }),
   };
 });
