@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { IdentityBadge } from "@/components/badges";
+import { BrandLogo } from "@/components/brand-logo";
 import { AssistantShell, AssistantToggle } from "@/components/assistant-shell";
 import { MessagesPanelShell, MessagesToggle } from "@/components/messages-panel";
 import { RightPanelPush } from "@/components/right-panel-push";
@@ -109,14 +110,8 @@ export default async function AppLayout({
                 {/* 手机端：四个分区放不下（会竖排折字），收进左上角菜单 */}
                 <MobileNav libraryTeams={libraryTeams} />
                 {/* 徽标回欢迎页（整屏的时钟页），不是工作台 */}
-                <Link href="/welcome" className="ac-hit flex items-center gap-2">
-                  <span
-                    aria-hidden
-                    className="ac-brand-mark grid h-9 w-9 place-items-center rounded-2xl bg-primary font-display text-base font-bold text-white"
-                  >
-                    A
-                  </span>
-                  <span className="ac-brand-word hidden font-display text-xl font-semibold text-ink sm:inline">AgileCampus</span>
+                <Link href="/welcome" className="ac-hit flex h-9 items-center" aria-label="AgileCampus 欢迎页">
+                  <BrandLogo size="md" wordmarkClassName="hidden sm:inline" />
                 </Link>
                 <NavLinks className="hidden sm:flex" libraryTeams={libraryTeams} />
               </div>

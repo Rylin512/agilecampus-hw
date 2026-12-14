@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { BrandLogo } from "@/components/brand-logo";
 import { ParticleMorph } from "./particle-morph";
 import { LoginPanel } from "./login/login-form";
 import { RegisterPanel } from "./register/register-form";
@@ -111,12 +112,9 @@ export function AuthGateway({ initialTab = "login" }: { initialTab?: AuthTab }) 
       {/* —— 前景层：无边框粒子动画 —— */}
       <ParticleMorph />
 
-      {/* —— 左上角品牌锚点（对齐工作台顶栏 Soft UI 徽标） —— */}
+      {/* —— 左上角品牌锚点（强制锁定 Soft UI 浅色版，免疫暗夜模式） —— */}
       <header className="gate-brand" aria-hidden={open}>
-        <span className="ac-brand-mark gate-brand-mark" aria-hidden="true">
-          A
-        </span>
-        <span className="ac-brand-word gate-brand-word">AgileCampus</span>
+        <BrandLogo size="md" forceTheme="soft" />
       </header>
 
       {/* —— 前景层：居中品牌与入口 —— */}

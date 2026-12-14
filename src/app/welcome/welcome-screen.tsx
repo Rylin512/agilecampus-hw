@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { BrandLogo } from "@/components/brand-logo";
 import { clockParts } from "@/lib/time";
 
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
@@ -96,7 +97,7 @@ export function WelcomeScreen({
         <div className="blob b3" />
 
       <div className="brand">
-        <div className="dot" aria-hidden="true">A</div>
+        <BrandLogo size="sm" showWordmark={false} />
         <div className="name">
           <b>AgileCampus</b> · 敏捷校园
         </div>
