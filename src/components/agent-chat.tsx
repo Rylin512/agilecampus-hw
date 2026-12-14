@@ -7,6 +7,13 @@ import { useRouter } from "next/navigation";
 import { DraftCards, type ChatScope, type Draft, type OptionMap } from "@/components/draft-cards";
 import { continuationOriginalText, isContinuationText } from "@/lib/agent/continuation";
 import {
+  COMPOSER_MAX_ROWS,
+  composerHeight,
+  imagesFromTransfer,
+  namePastedImage,
+  shouldSendOnEnter,
+} from "@/lib/agent/composer-input";
+import {
   ASSISTANT_ATTACHMENTS_MAX,
   ASSISTANT_FILE_MAX_SIZE,
   type AssistantFile,
@@ -160,6 +167,9 @@ export function AgentChat({
   /** 「从资源库选择附件」弹窗 */
   const [libraryOpen, setLibraryOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  /** 拖动文件经过输入区时高亮，给一个可以松手的落点 */
+  const [dragging, setDragging] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   // 翻历史时别被后续消息（答复、删除、pending 切换）拽回底部：
   // 只有本来就贴着底、或自己刚发出一条时才自动跟到底
@@ -329,7 +339,16 @@ export function AgentChat({
     setInput("");
     const files = attachments;
     setAttachments([]);
+    atBottomRef.current = true;
     void sendText(text, projectId, files);
+    // 发完把输入框收回一行并留住焦点，方便接着问下一句
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      if (el) {
+        el.style.height = "";
+        el.focus();
+      }
+    });
   }
 
   /** 选中的文件逐个传上去：一个失败不影响其余，失败原因留在输入框上方 */
@@ -378,6 +397,56 @@ export function AgentChat({
   function removeAttachment(id: string) {
     setAttachments((list) => list.filter((f) => f.id !== id));
     void fetch(`/api/assistant/files/${id}`, { method: "DELETE" }).catch(() => {});
+  }
+
+  /**
+   * 粘贴 / 拖拽进来的图片：截图往往没有文件名，补一个带时间戳的名字再走同一条上传链路。
+   * 与「选择文件」共用 uploadFiles 的限额、大小校验和错误提示，不另写一套。
+   */
+  function uploadImages(files: File[]) {
+    if (files.length === 0) return;
+    const now = Date.now();
+    const named = files.map((file, index) => namePastedImage(file, now, index));
+    const transfer = new DataTransfer();
+    for (const file of named) transfer.items.add(file);
+    void uploadFiles(transfer.files);
+  }
+
+  /**
+   * 输入框里的粘贴：
+   * - 剪贴板里有图片 → 拦下来上传，不把图片当文本塞进输入框；
+   * - 只有文字/HTML → 完全不动，保留浏览器默认的粘贴行为。
+   */
+  function handleComposerPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    if (scope !== "personal") return;
+    const images = imagesFromTransfer(e.clipboardData);
+    if (images.length === 0) return;
+    e.preventDefault();
+    if (uploading || pending || disabled) return;
+    uploadImages(images);
+  }
+
+  /** 拖进来松手：只接文件，不接页面里拖动的其它东西 */
+  function handleComposerDrop(e: React.DragEvent<HTMLDivElement>) {
+    if (scope !== "personal") return;
+    const images = imagesFromTransfer(e.dataTransfer);
+    setDragging(false);
+    if (images.length === 0) return;
+    e.preventDefault();
+    if (uploading || pending || disabled) return;
+    uploadImages(images);
+  }
+
+  /** 输入框随内容增高：值变化后重算一次高度，超过上限就内部滚动 */
+  function resizeComposer() {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const styles = window.getComputedStyle(el);
+    const lineHeight = Number.parseFloat(styles.lineHeight) || 20;
+    const paddingY =
+      (Number.parseFloat(styles.paddingTop) || 0) + (Number.parseFloat(styles.paddingBottom) || 0);
+    el.style.height = `${composerHeight(el.scrollHeight, lineHeight, paddingY, COMPOSER_MAX_ROWS)}px`;
   }
 
   /** 从资源库选中的文件已经登记成 assistant 文件，直接加入待发送附件 */
@@ -878,34 +947,65 @@ export function AgentChat({
         <div className="shrink-0 space-y-1">
           {scope === "personal" && attachments.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {attachments.map((a) => (
-                <span
-                  key={a.id}
-                  className="ac-badge inline-flex max-w-full items-center gap-1 bg-surface text-ink-soft"
-                  title={`${a.filename}（${formatFileSize(a.size)}）`}
-                >
-                  <FileTypeIcon
-                    filename={a.filename}
-                    mimeType={a.mimeType}
-                    className="h-3.5 w-3.5 shrink-0"
-                  />
-                  <span className="max-w-[10rem] truncate">{a.filename}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeAttachment(a.id)}
-                    aria-label={`移除 ${a.filename}`}
-                    className="text-ink-faint transition-colors hover:text-high"
+              {attachments.map((a) => {
+                const isImage = (a.mimeType ?? "").startsWith("image/");
+                return (
+                  <span
+                    key={a.id}
+                    className="ac-badge inline-flex max-w-full items-center gap-1 bg-surface text-ink-soft"
+                    title={`${a.filename}（${formatFileSize(a.size)}）`}
                   >
-                    ×
-                  </button>
-                </span>
-              ))}
+                    {isImage ? (
+                      // 缩略图：下载路由对图片放行真实 mime，<img> 才能直接渲染
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={`/api/assistant/files/${a.id}`}
+                        alt=""
+                        className="h-5 w-5 shrink-0 rounded object-cover"
+                      />
+                    ) : (
+                      <FileTypeIcon
+                        filename={a.filename}
+                        mimeType={a.mimeType}
+                        className="h-3.5 w-3.5 shrink-0"
+                      />
+                    )}
+                    <span className="max-w-[10rem] truncate">{a.filename}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeAttachment(a.id)}
+                      aria-label={`移除 ${a.filename}`}
+                      className="text-ink-faint transition-colors hover:text-high"
+                    >
+                      ×
+                    </button>
+                  </span>
+                );
+              })}
             </div>
           )}
           {uploadError && <p className="text-xs text-high">{uploadError}</p>}
         </div>
       )}
-      <div className="agent-composer flex shrink-0 gap-2">
+      {/* 输入区：图片可粘贴或拖进来；松手/粘贴都走同一条上传链路 */}
+      <div
+        className={`agent-composer flex shrink-0 items-end gap-2 ${
+          dragging ? "rounded-field ring-2 ring-primary/40" : ""
+        }`}
+        onDragOver={(e) => {
+          if (scope !== "personal") return;
+          // 必须 preventDefault 才收得到 drop，否则浏览器会直接打开文件
+          if (Array.from(e.dataTransfer.types).includes("Files")) {
+            e.preventDefault();
+            setDragging(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          // 移到子元素上也会触发 dragleave，只有真正离开容器才算
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+        }}
+        onDrop={handleComposerDrop}
+      >
         {/* 上传只开在个人助手：项目助手会话是团队共享的，文件却有主人 */}
         {scope === "personal" && (
           <>
@@ -913,6 +1013,7 @@ export function AgentChat({
               ref={fileInputRef}
               type="file"
               multiple
+              accept="image/*,text/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.json,.md"
               className="hidden"
               onChange={(e) => void uploadFiles(e.target.files)}
             />
@@ -925,16 +1026,27 @@ export function AgentChat({
                 attachments.length >= ASSISTANT_ATTACHMENTS_MAX
               }
               busy={uploading}
-              title={`添加附件（≤${MAX_FILE_SIZE_LABEL}，最多 ${ASSISTANT_ATTACHMENTS_MAX} 个）`}
+              title={`添加附件（≤${MAX_FILE_SIZE_LABEL}，最多 ${ASSISTANT_ATTACHMENTS_MAX} 个；图片可直接粘贴或拖进来）`}
             />
           </>
         )}
-        <input
+        <textarea
+          ref={composerRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && send()}
+          rows={1}
+          onChange={(e) => {
+            setInput(e.target.value);
+            resizeComposer();
+          }}
+          onKeyDown={(e) => {
+            // 输入法选词中的回车是「确认候选词」，不能当发送（见 lib/agent/composer-input）
+            if (!shouldSendOnEnter(e.nativeEvent)) return;
+            e.preventDefault();
+            send();
+          }}
+          onPaste={handleComposerPaste}
           placeholder={placeholder}
-          className="agent-composer-input ac-field flex-1 text-sm"
+          className="agent-composer-input ac-field max-h-40 flex-1 resize-none text-sm leading-relaxed"
           disabled={pending || disabled || uploading}
         />
         <button
@@ -945,6 +1057,11 @@ export function AgentChat({
           {pending ? "思考中…" : "发送"}
         </button>
       </div>
+      {scope === "personal" && (
+        <p className="shrink-0 px-1 text-[11px] leading-relaxed text-ink-faint">
+          图片可直接粘贴或拖进来上传；助手目前只能把它当作文件处理（读取、预览、转存到任务），还不能描述图片内容。
+        </p>
+      )}
       {libraryOpen && (
         <LibraryPicker
           open
