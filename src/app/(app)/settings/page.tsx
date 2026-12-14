@@ -105,7 +105,7 @@ export default async function SettingsPage({
   const siteUrl = process.env.AGILECAMPUS_URL ?? "";
 
   return (
-    <main className="mx-auto max-w-5xl space-y-8 py-5 sm:py-8">
+    <main className="mx-auto max-w-5xl space-y-8 py-5 sm:py-8" data-tutorial="settings-page">
       <div className="space-y-4">
         <header className="space-y-1">
           <h1 className="font-display text-2xl font-semibold text-ink">AI配置</h1>
@@ -154,7 +154,7 @@ export default async function SettingsPage({
           </p>
         </div>
 
-        <div className="ac-card space-y-4 p-5">
+        <div className="ac-card space-y-4 p-5" data-tutorial="ai-helper-settings">
           <AgentHistorySetting limit={historyLimit} />
           <div className="border-t border-line pt-3">
             <PersonalContextCard items={contextItems} />
@@ -181,7 +181,7 @@ export default async function SettingsPage({
           </p>
         </div>
 
-        <div className="ac-card p-5">
+        <div className="ac-card p-5" data-tutorial="ai-skills">
           <SkillManager
             builtin={BUILTIN_SKILLS.map((s) => ({
               name: s.name,
@@ -194,7 +194,7 @@ export default async function SettingsPage({
       )}
 
       {tab === "tokens" && (
-      <section className="space-y-4">
+      <section className="space-y-4" data-tutorial="personal-tokens">
         <div className="space-y-1">
           <h2 className="font-display text-lg font-semibold text-ink">个人访问令牌</h2>
           <p className="text-sm text-ink-soft">

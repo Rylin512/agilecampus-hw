@@ -755,6 +755,7 @@ export function AssistantShell({
       <aside
         id="assistant-panel"
         aria-label="AI 助手"
+        data-tutorial="assistant-panel"
         aria-hidden={!drawerVisible}
         inert={!drawerVisible}
         className={`assistant-panel fixed inset-y-0 right-0 z-40 flex w-full max-w-[630px] flex-col border-l border-line bg-surface shadow-pop transition-transform duration-300 ease-out lg:w-[var(--right-panel-width)] lg:max-w-none ${
@@ -785,6 +786,7 @@ export function AssistantToggle() {
       aria-label="AI 助手"
       aria-expanded={ui.mode === "drawer" ? ui.open : undefined}
       aria-controls={ui.mode === "drawer" ? "assistant-panel" : undefined}
+      data-tutorial="assistant-toggle"
       onClick={() =>
         ui.mode === "drawer" ? ui.setOpen(!ui.open) : ui.openAssistant()
       }
