@@ -147,6 +147,7 @@ export function AssistantShell({
   initialConversations,
   initialActiveId,
   initialMessages,
+  projects,
   children,
 }: {
   /** 会话列表（服务端按最近活动排好） */
@@ -155,6 +156,8 @@ export function AssistantShell({
   initialActiveId: string | null;
   /** 当前会话最近 200 条消息的一次性种子；之后由 AgentChat 自己维护 */
   initialMessages: ChatMessage[];
+  /** 我参与中的项目，供面板里的「焦点项目」下拉选择（服务端只传 id 与名字） */
+  projects: Array<{ id: string; name: string }>;
   children: ReactNode;
 }) {
   const mode = useSyncExternalStore(
@@ -166,7 +169,14 @@ export function AssistantShell({
   const [pageSlotEl, setPageSlotEl] = useState<HTMLDivElement | null>(null);
   const router = useRouter();
   const pathname = usePathname();
-  const focusProjectId = projectIdFromPathname(pathname);
+  const pathProjectId = projectIdFromPathname(pathname);
+  /**
+   * 手动选的项目。它只是「这一轮想聊哪个项目」，不是会话属性（personal 会话在库里不允许挂项目），
+   * 所以切会话不重置；没手动选过就仍跟随当前页面路径，保持「在项目页自动带入」的体验。
+   */
+  const [manualProjectId, setManualProjectId] = useState<string | null>(null);
+  const focusProjectId = manualProjectId ?? pathProjectId;
+  const focusProjectName = projects.find((p) => p.id === focusProjectId)?.name ?? null;
   const drawerVisible = mode === "drawer" && open && pathname !== "/assistant";
   const isPageActive = mode === "page" && pathname === "/assistant" && pageSlotEl !== null;
 
@@ -583,6 +593,27 @@ export function AssistantShell({
           filesVersion={filesVersion}
         />
         {switchError && <p className="shrink-0 text-sm text-high">{switchError}</p>}
+        {/* 焦点项目：只影响这一轮带不带项目上下文，不是会话属性 */}
+        {projects.length > 0 && (
+          <label className="flex shrink-0 items-center gap-2 text-xs text-ink-soft">
+            <span className="shrink-0">项目上下文</span>
+            <select
+              value={manualProjectId ?? ""}
+              onChange={(e) => setManualProjectId(e.target.value || null)}
+              aria-label="选择项目的上下文"
+              className="ac-field min-w-0 flex-1 py-1 text-xs"
+            >
+              <option value="">
+                {pathProjectId ? "（不指定，跟随当前页面）" : "（不指定项目）"}
+              </option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="min-h-0 flex-1">
           <AgentChat
             key={viewKey}
@@ -599,9 +630,13 @@ export function AssistantShell({
             onFilesGenerated={() => setFilesVersion((v) => v + 1)}
             focusMessage={focusMessage ?? undefined}
             subtitle={
-              focusProjectId ? "只属于你的对话 · 已带入当前项目" : "只属于你的对话"
+              focusProjectName
+                ? `只属于你的对话 · 已带入「${focusProjectName}」`
+                : focusProjectId
+                  ? "只属于你的对话 · 已带入当前项目"
+                  : "只属于你的对话"
             }
-            emptyHint="问我手上任意项目的事。在项目页面里，我会自动带上当前项目的动态、留言与任务。"
+            emptyHint="问我手上任意项目的事。在上方选一个项目，或在项目页面里打开，我会自动带上它的动态、留言与任务。"
             placeholder="问点什么，或交代一句让我记住…"
             actions={
               <div className="flex items-center gap-1">
@@ -692,6 +727,10 @@ export function AssistantShell({
       focusProjectId,
       isPageActive,
       mode,
+      focusProjectName,
+      manualProjectId,
+      projects,
+      pathProjectId,
     ],
   );
 

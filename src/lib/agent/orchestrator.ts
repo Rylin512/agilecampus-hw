@@ -19,6 +19,7 @@ import { DRAFT_TOOL_LABELS } from "./continuation";
 import { isNavigationEnvelope } from "./navigation";
 import { isFileOpenEnvelope } from "./file-open";
 import { loadAttachmentMetas } from "./files";
+import { buildUserContent } from "./vision";
 import type { MessageAttachment } from "./assistant-panel-shared";
 import { TASK_PLAN_COLOR_KEYS } from "@/lib/task-plan-colors";
 import { buildSkillCatalogBlock } from "./skills";
@@ -361,6 +362,14 @@ export async function runAgentTurn(params: RunAgentTurnParams) {
   const block = attachmentBlock(attachments);
   const promptText = block ? `${userText}\n\n${block}` : userText;
 
+  // 图片交给 vision 模块决定怎么进模型：视觉未开启（默认）时原样返回字符串，
+  // 行为与之前完全一致；开启后返回文字 + 图片的多段内容。见 lib/agent/vision.ts。
+  const userContent = await buildUserContent({
+    actorId,
+    promptText,
+    images: attachments,
+  });
+
   // 上文：最近 N 条聊天记录（N 是用户自己的偏好，0 = 完全不看历史）。这一轮的用户消息
   // 尚未落库，故不在其中，拼在最前面即可 —— 助手于是能接着上一轮往下说。
   const historyLimit = await getAiHistoryLimit(actorId);
@@ -387,7 +396,7 @@ export async function runAgentTurn(params: RunAgentTurnParams) {
     stopWhen: stepCountIs(8),
     // 设计 §6.4：不自动重试——覆盖 AI SDK 默认 maxRetries=2，失败即如实呈报
     maxRetries: 0,
-    messages: [...history, { role: "user", content: promptText }],
+    messages: [...history, { role: "user", content: userContent }],
   });
 
   // 工具轨迹：逐步展开 toolCalls 与对应 toolResults

@@ -170,7 +170,13 @@ export async function updateTask(
   },
   // withdrawPending：看板拖拽落列专用。「待审批」卡拖回待办/进行中时状态可能本就
   // 未变（待审批列是派生位置，卡的原状态仍是 todo/doing），靠它显式表达撤回。
-  opts?: { tx?: DbTx; approvedBy?: boolean; withdrawPending?: boolean },
+  opts?: {
+    tx?: DbTx;
+    approvedBy?: boolean;
+    withdrawPending?: boolean;
+    /** 调用来源：Bot 落库/系统迁移传 proposal/system，守望钩子不会二次触发。 */
+    origin?: "web" | "proposal" | "system";
+  },
 ) {
   const exec = opts?.tx ?? db;
   const [task] = await exec.select().from(tasks).where(eq(tasks.id, taskId));
@@ -332,6 +338,29 @@ export async function updateTask(
       await recordTaskActivity(exec, [
         { taskId: updated.parentTaskId, actorId, type: "subtask_reopened", newValue: updated.title },
       ]);
+  }
+
+  // 尾部非阻塞守望钩子：只处理人工延期与提交完成审批。Bot 落库带 origin=proposal，
+  // 且事务路径（助手/提案批量应用）一律跳过，杜绝「提案落库 → 再生成提案」死循环。
+  if (!opts?.tx && opts?.origin !== "proposal" && opts?.origin !== "system") {
+    const delayed =
+      patch.dueDate !== undefined &&
+      Boolean(task.dueDate && patch.dueDate && patch.dueDate > task.dueDate);
+    if (delayed || completionNeedsApproval) {
+      const triggerEvent = completionNeedsApproval
+        ? ("task.approval_requested" as const)
+        : ("task.delayed" as const);
+      void import("./proposals/service")
+        .then(({ maybeCreateTaskWatchProposal }) =>
+          maybeCreateTaskWatchProposal({
+            actorId,
+            taskId,
+            triggerEvent,
+            origin: opts?.origin,
+          }),
+        )
+        .catch(() => {});
+    }
   }
 
   if (completionNeedsApproval) {
