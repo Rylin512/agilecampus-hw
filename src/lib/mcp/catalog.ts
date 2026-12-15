@@ -36,7 +36,9 @@ export const MCP_SERVER_INSTRUCTIONS = [
   "令牌治理：令牌分「幽灵审阅 / 直接写入」两种执行模式，并带权限域（read、task:write、resource:write、library:write、destructive）。tools/list 只列出本令牌可调用的工具。",
   "幽灵审阅模式下，写工具不落库，只生成一条待人类在看板或群聊拍板的提案，并立刻返回回执（structuredContent 里的 applied=false、proposalId、status）。此时必须如实告诉用户「已提交待审，尚未生效」，不得说已完成、已写入。",
   "tools/call 的参数里可带 _meta 对象（见幽灵工具的 inputSchema）：reason（一句话动机，展示给拍板的人，建议每次写操作都带上）、projectId（仅 team__resource__end 生效，指定提案归属的项目）、groupId（指定提案路由到本人在的哪个群聊，不填则按项目 / 团队自动匹配）。",
-  "除工具外还有两类内容：resources/list 列出你能访问的项目快照（agilecampus://project/<projectId>，用 resources/read 读取进度、里程碑与未完成任务）；prompts/list 列出内置工作流（周报、任务拆解、风险扫描、会议纪要、项目复盘），用 prompts/get 取正文。",
+  "除工具外还有两类内容：resources/list 列出你能访问的项目快照（agilecampus://project/<projectId>，用 resources/read 读取进度、里程碑与未完成任务）与项目 SKILL.md（agilecampus://project/<projectId>/skill.md，用 resources/read 读取 Markdown 原文）；prompts/list 列出内置工作流（周报、任务拆解、风险扫描、会议纪要、项目复盘），用 prompts/get 取正文。",
+  "读取项目规范请先调 project__skill__read（按 projectId 直达项目 SKILL.md 全文，超上限时只回下载信息、绝不截断）；任务附件先用 task__attachment__list 拿到 attachmentId 再调 task__attachment__download；资源库文件原文用 library__item__download。",
+  "download 类工具按返回分流：kind=\"text\" 时 text 即原文；kind=\"download\" 时必须用你 MCP 配置里的同一枚令牌、以 Authorization: Bearer 请求头访问 downloadUrl 把二进制原文下载到本地再处理。严禁把令牌拼进 URL 查询参数，也不要把 downloadUrl 当公开链接分享。",
 ].join("\n");
 
 // ------------------------------------------------------------------ 工具名
@@ -337,7 +339,7 @@ const PROMPT_ADAPTER_NOTE = [
   "- query_progress → 用 resources/read 读取项目快照 agilecampus://project/<projectId>，或调 project__list / task__list",
   "- list_tasks → task__list；list_members → team__members__list；list_project_activity → project__comment__list；list_dependencies → task__get（前后置依赖）",
   "- decompose_tasks、update_tasks → task__create、task__update（幽灵审阅令牌下只生成待审提案，必须如实告知用户「已提交待审，尚未生效」）",
-  "- create_file、save_file_to_task、read_skill：MCP 网关不提供文档生成与技能读写，成稿直接以文字交付",
+  "- create_file、save_file_to_task、read_skill（个人技能）：MCP 网关不提供文档生成与个人技能读写，成稿直接以文字交付；项目 SKILL.md 用 project__skill__read 读取",
 ].join("\n");
 
 /** 取某条工作流的正文；未知名返回空数组 */
@@ -345,4 +347,31 @@ export function promptMessages(name: string): Array<{ role: "user"; content: { t
   const skill = getMcpPrompt(name);
   if (!skill) return [];
   return [{ role: "user", content: { type: "text", text: `${PROMPT_ADAPTER_NOTE}\n\n---\n\n${skill.instructions}` } }];
+}
+
+// ------------------------------------------------------------------ resources 模板：项目 SKILL.md
+
+export const PROJECT_SKILL_RESOURCE_URI_TEMPLATE = "agilecampus://project/{projectId}/skill.md";
+
+export function projectSkillResourceUri(projectId: string): string {
+  return `agilecampus://project/${projectId}/skill.md`;
+}
+
+export type McpResourceTemplateDefinition = {
+  uriTemplate: string;
+  name: string;
+  description: string;
+  mimeType: string;
+};
+
+/** resources/templates/list 的注册表：当前只有项目 SKILL.md 一种模板 */
+export function listMcpResourceTemplates(): McpResourceTemplateDefinition[] {
+  return [
+    {
+      uriTemplate: PROJECT_SKILL_RESOURCE_URI_TEMPLATE,
+      name: "项目 SKILL.md",
+      description: "该项目的规范与排坑记录（团队资源库「项目 Skill」文件夹中的标准 SKILL.md，只读）",
+      mimeType: "text/markdown",
+    },
+  ];
 }
