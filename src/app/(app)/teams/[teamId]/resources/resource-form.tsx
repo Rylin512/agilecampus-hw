@@ -30,7 +30,7 @@ export function ResourceForm({
   const endRef = useRef<HTMLInputElement>(null);
 
   return (
-    <form action={formAction} className="ac-card space-y-4 p-5">
+    <form action={formAction} className="ac-card space-y-4 p-5" data-tutorial="resource-form">
       <input type="hidden" name="teamId" value={teamId} />
       <div className="flex items-center justify-between">
         <h2 className="font-display text-base font-semibold text-ink">登记资源占用</h2>

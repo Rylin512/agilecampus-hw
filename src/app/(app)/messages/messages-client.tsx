@@ -1636,7 +1636,7 @@ export function MessagesClient({
         : "";
 
   const sendForm = (
-    <form onSubmit={handleSend} className="message-composer shrink-0 border-t border-line p-3">
+    <form onSubmit={handleSend} className="message-composer shrink-0 border-t border-line p-3" data-tutorial="messages-composer">
       {(file || staged) && (
         <p className="mb-2 flex items-center gap-2 rounded-field bg-sunken px-2.5 py-1.5 text-xs text-ink-soft">
           <FileTypeIcon
@@ -1717,6 +1717,7 @@ export function MessagesClient({
       className={
         variant === "panel" ? "flex min-h-0 flex-1 flex-col" : "proj-page-enter messages-page"
       }
+      data-tutorial="messages-page"
     >
       {detailRow && (
         <SystemApprovalModal
@@ -1816,6 +1817,7 @@ export function MessagesClient({
         </div>
         {/* 左栏：搜索 + 建群 + 邀请 + 统一消息列表 */}
         <aside
+          data-tutorial="messages-sidebar"
           className={`message-sidebar min-w-0 flex-col ${selection ? "hidden sm:flex" : "flex"}`}
         >
           <form onSubmit={handleSearch} className="message-sidebar-search p-3">
@@ -1972,7 +1974,7 @@ export function MessagesClient({
             </div>
           )}
 
-          <div className="message-conv-list min-h-0 flex-1 overflow-y-auto">
+          <div className="message-conv-list min-h-0 flex-1 overflow-y-auto" data-tutorial="messages-conv-list">
             <ul>
               {/* 系统消息与私信/群聊同列一条会话：点开在右栏展示，审批动作与跳转都在里面 */}
               <li>
@@ -2013,6 +2015,7 @@ export function MessagesClient({
                       <button
                         type="button"
                         onClick={() => selectDm(c)}
+                        data-conv-kind="dm"
                         className={rowCls(selection?.kind === "dm" && selection.id === c.peerId)}
                       >
                         <Avatar name={c.peerName} url={c.peerAvatarUrl} className="h-10 w-10 text-base" />
@@ -2042,6 +2045,7 @@ export function MessagesClient({
                       <button
                         type="button"
                         onClick={() => selectGroup(c)}
+                        data-conv-kind="group"
                         className={rowCls(selection?.kind === "group" && selection.id === c.groupId)}
                       >
                         <Avatar name={c.name} className="h-10 w-10 text-base" />
@@ -2179,6 +2183,7 @@ export function MessagesClient({
                       <button
                         type="button"
                         onClick={() => void toggleGroupFiles()}
+                        data-tutorial="messages-group-files"
                         className={`ac-btn-ghost shrink-0 whitespace-nowrap px-2.5 py-1 text-xs ${groupFilesOpen ? "is-active" : ""}`}
                         title="查看并同步群文件到资源库"
                       >
@@ -2424,6 +2429,7 @@ export function MessagesClient({
               <div
                 ref={listRef}
                 onScroll={handleListScroll}
+                data-tutorial="messages-group-thread"
                 className="message-thread min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
               >
                 {msgs.length === 0 && groupCardProposals.length === 0 && (

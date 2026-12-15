@@ -595,7 +595,10 @@ export function AssistantShell({
         {switchError && <p className="shrink-0 text-sm text-high">{switchError}</p>}
         {/* 焦点项目：只影响这一轮带不带项目上下文，不是会话属性 */}
         {projects.length > 0 && (
-          <label className="flex shrink-0 items-center gap-2 text-xs text-ink-soft">
+          <label
+            className="flex shrink-0 items-center gap-2 text-xs text-ink-soft"
+            data-tutorial="assistant-project-context"
+          >
             <span className="shrink-0">项目上下文</span>
             <select
               value={manualProjectId ?? ""}
@@ -644,6 +647,7 @@ export function AssistantShell({
                   type="button"
                   disabled={sessionBusy}
                   onClick={switchMode}
+                  data-tutorial="assistant-mode-toggle"
                   className="ac-btn-ghost inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs disabled:opacity-50"
                   title={
                     isPageActive
@@ -755,6 +759,7 @@ export function AssistantShell({
       <aside
         id="assistant-panel"
         aria-label="AI 助手"
+        data-tutorial="assistant-panel"
         aria-hidden={!drawerVisible}
         inert={!drawerVisible}
         className={`assistant-panel fixed inset-y-0 right-0 z-40 flex w-full max-w-[630px] flex-col border-l border-line bg-surface shadow-pop transition-transform duration-300 ease-out lg:w-[var(--right-panel-width)] lg:max-w-none ${
@@ -785,6 +790,7 @@ export function AssistantToggle() {
       aria-label="AI 助手"
       aria-expanded={ui.mode === "drawer" ? ui.open : undefined}
       aria-controls={ui.mode === "drawer" ? "assistant-panel" : undefined}
+      data-tutorial="assistant-toggle"
       onClick={() =>
         ui.mode === "drawer" ? ui.setOpen(!ui.open) : ui.openAssistant()
       }

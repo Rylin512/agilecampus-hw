@@ -59,6 +59,7 @@ export function TaskPinButton({
       disabled={disabled}
       aria-pressed={pinned}
       aria-label={label}
+      data-tutorial={scope === "project" ? "project-task-pin" : "personal-task-pin"}
       title={label}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
