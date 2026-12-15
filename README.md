@@ -8,7 +8,7 @@
 ![Drizzle](https://img.shields.io/badge/ORM-Drizzle-C5F74F?logo=drizzle&logoColor=black)
 ![Vitest](https://img.shields.io/badge/Test-Vitest-6E9F18?logo=vitest&logoColor=white)
 ![Node](https://img.shields.io/badge/Node-24-5FA04E?logo=nodedotjs&logoColor=white)
-![Gate](https://img.shields.io/badge/main-受 PR + CI 保护-2ea44f)
+![Gate](https://img.shields.io/badge/main-受PR+CI保护-2ea44f)
 
 **面向高校实验室、大创与竞赛团队的开放多智能体校园协同平台**：以华为云 MaaS 盘古大模型为大脑，在完整项目管理底座（团队、看板、文档、群聊、资源库、审批、资源占用）之上，构建「幽灵看板预演 → 6 维确定性防幻觉护栏 → 人工拍板 → 30 秒原子回滚 → SKILL.md 知识沉淀」的安全闭环，并通过原生 MCP 与双向 Webhook 把外部 Agent 接入同一套治理流水线。
 
@@ -435,7 +435,3 @@ gh pr create --base main --fill  # 创新功能可合并到 feat/ict-innovation
 3. 涉及业务规则的改动补 `tests/` 用例（lib 层的纯函数最好测）；
 4. 提交信息沿用 `类型: 简述`，缘由写清楚；
 5. 推分支开 PR，等 `lint` / `test` / `build` 变绿后 Squash 合并。
-
-## 说明与许可
-
-本仓库是课程作业与华为 ICT 大赛作品所用的 AgileCampus 开发副本，代码主体来自 [`hch-Jack/agilecampus`](https://github.com/hch-Jack/agilecampus)。上游未声明开源许可证，本副本同样**不另行授予任何许可**，仅供课程作业与内部评审使用；如需复用代码请先联系上游作者。
