@@ -1,5 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, like, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { AppError, isUniqueViolation } from "@/lib/errors";
@@ -123,7 +123,7 @@ export async function createGuestAccount(): Promise<GuestAccount> {
   await db.update(users).set({ guestExpiresAt: expiresAt }).where(eq(users.id, created.id));
 
   try {
-    await seedOnboardingSampleContent(created.id);
+    await seedOnboardingSampleContent(created.id, { guest: true });
   } catch (e) {
     // 示例数据没建起来则把半个体验账号收掉，避免留下空账号
     await deleteGuestAccount(created.id).catch(() => {});
@@ -201,6 +201,16 @@ export async function convertGuestToFormal(
         identity: users.identity,
       });
     if (!updated) throw new AppError("账号状态已变化，请刷新后重试");
+    // 体验账号专属示例成员随账号一起转为正式成员，避免转正后私信/群聊里对方仍按体验账号过期
+    await db
+      .update(users)
+      .set({ guestExpiresAt: null })
+      .where(
+        and(
+          like(users.email, `sample-${userId}-%@guest.local`),
+          isNotNull(users.guestExpiresAt),
+        ),
+      );
     return {
       id: updated.id,
       email: updated.email,

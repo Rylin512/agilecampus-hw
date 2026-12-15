@@ -24,7 +24,10 @@ function addDays(base: string, days: number): string {
  * 只在账号创建时调用一次；若该账号已有示例团队则直接跳过（幂等）。
  * 不修改任何表结构或既有业务字段，全部复用现有领域服务写入。
  */
-export async function seedOnboardingSampleContent(userId: string): Promise<void> {
+export async function seedOnboardingSampleContent(
+  userId: string,
+  options: { guest?: boolean } = {},
+): Promise<void> {
   const [existing] = await db
     .select({ id: teams.id })
     .from(teamMembers)
@@ -331,4 +334,15 @@ export async function seedOnboardingSampleContent(userId: string): Promise<void>
     eventProject.id,
     "这是项目留言板示例：项目整体进展、会议纪要或需要大家确认的事项都可以贴在这里。",
   );
+
+  if (options.guest) {
+    const { seedGuestExperienceSamples } = await import("./onboarding-guest");
+    await seedGuestExperienceSamples({
+      userId,
+      teamId: team.id,
+      eventProjectId: eventProject.id,
+      readingProjectId: readingProject.id,
+      today,
+    });
+  }
 }

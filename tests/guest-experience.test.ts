@@ -1,16 +1,26 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import fs from "node:fs";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  aiProposals,
+  apiTokens,
+  approvalRequests,
+  dmGroupMessages,
+  dmGroups,
+  dmMessages,
   libraries,
   libraryFolders,
   libraryItems,
+  personalContexts,
   projects,
+  resourceUsages,
+  skills,
   taskAttachments,
   tasks,
   teamMembers,
   teams,
+  userTaskPins,
   users,
 } from "@/db/schema";
 import { createUser } from "@/lib/user";
@@ -118,6 +128,14 @@ describe("免注册体验账号", () => {
       .from(projects)
       .where(eq(projects.teamId, teamsBefore[0].id));
     expect(projectsAfter.map((p) => p.id).sort()).toEqual(projectsBefore.map((p) => p.id).sort());
+
+    // 示例成员随体验账号一起转为正式成员，不会在 5 小时后被过期清理
+    const samplePeers = await db
+      .select({ id: users.id, guestExpiresAt: users.guestExpiresAt })
+      .from(users)
+      .where(sql`${users.email} like ${`sample-${guest.id}-%@guest.local`}`);
+    expect(samplePeers).toHaveLength(3);
+    expect(samplePeers.every((peer) => peer.guestExpiresAt === null)).toBe(true);
 
     // 转正后不能再作为体验账号删除
     expect(await deleteGuestAccount(guest.id)).toBe(false);
@@ -229,6 +247,171 @@ describe("免注册体验账号", () => {
       await db.select().from(libraryFolders).where(eq(libraryFolders.libraryId, lib.id)),
     ).toHaveLength(0);
     expect(fs.existsSync(blobPath(key))).toBe(false);
+  });
+
+  it("体验账号预置群聊、私信、幽灵卡片、资源占用、待办审批与多类型资源库文件", async () => {
+    const guest = await createGuestAccount();
+    const [guestTeam] = await db
+      .select({ id: teams.id })
+      .from(teams)
+      .innerJoin(teamMembers, eq(teamMembers.teamId, teams.id))
+      .where(eq(teamMembers.userId, guest.id));
+    const projectRows = await db
+      .select({ id: projects.id, name: projects.name })
+      .from(projects)
+      .where(eq(projects.teamId, guestTeam.id));
+    const eventProject = projectRows.find((p) => p.name.includes("校园活动策划"))!;
+
+    const peers = await db
+      .select({ id: users.id, guestExpiresAt: users.guestExpiresAt })
+      .from(users)
+      .where(sql`${users.email} like ${`sample-${guest.id}-%@guest.local`}`);
+    expect(peers).toHaveLength(3);
+    expect(peers.every((p) => p.guestExpiresAt !== null)).toBe(true);
+
+    const [group] = await db
+      .select()
+      .from(dmGroups)
+      .where(and(eq(dmGroups.ownerId, guest.id), eq(dmGroups.name, "校园活动策划讨论群")));
+    expect(group).toBeTruthy();
+    const groupMessages = await db
+      .select({ id: dmGroupMessages.id })
+      .from(dmGroupMessages)
+      .where(eq(dmGroupMessages.groupId, group.id));
+    expect(groupMessages.length).toBeGreaterThanOrEqual(5);
+
+    const dms = await db
+      .select({ id: dmMessages.id })
+      .from(dmMessages)
+      .where(or(eq(dmMessages.senderId, guest.id), eq(dmMessages.recipientId, guest.id)));
+    expect(dms.length).toBeGreaterThanOrEqual(3);
+
+    const proposals = await db
+      .select()
+      .from(aiProposals)
+      .where(eq(aiProposals.projectId, eventProject.id));
+    const pendingProposals = proposals.filter((p) => p.status === "pending");
+    expect(pendingProposals.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(pendingProposals.map((p) => p.source))).toEqual(
+      new Set(["bot_watch", "mcp_external", "chat_ambient"]),
+    );
+    expect(pendingProposals.some((p) => p.panguAuditStatus === "flagged")).toBe(true);
+    expect(
+      pendingProposals.some(
+        (p) =>
+          Array.isArray(p.operationsJson) &&
+          (p.operationsJson as { kind?: string }[]).some((op) => op.kind === "create_skill_draft"),
+      ),
+    ).toBe(true);
+
+    const approvals = await db
+      .select({ type: approvalRequests.type })
+      .from(approvalRequests)
+      .where(
+        and(eq(approvalRequests.teamId, guestTeam.id), eq(approvalRequests.status, "pending")),
+      );
+    expect(new Set(approvals.map((a) => a.type))).toEqual(
+      new Set(["task_done", "resource_usage"]),
+    );
+
+    const usages = await db
+      .select({ endTime: resourceUsages.endTime })
+      .from(resourceUsages)
+      .where(eq(resourceUsages.teamId, guestTeam.id));
+    expect(usages.length).toBeGreaterThanOrEqual(4);
+    expect(usages.some((u) => u.endTime === null)).toBe(true);
+    expect(usages.some((u) => u.endTime !== null)).toBe(true);
+
+    const libs = await db
+      .select({ id: libraries.id })
+      .from(libraries)
+      .where(or(eq(libraries.ownerId, guest.id), eq(libraries.teamId, guestTeam.id)));
+    const items = await db
+      .select({ filename: libraryItems.filename })
+      .from(libraryItems)
+      .where(
+        inArray(
+          libraryItems.libraryId,
+          libs.map((l) => l.id),
+        ),
+      );
+    const filenames = items.map((i) => i.filename);
+    expect(filenames).toEqual(
+      expect.arrayContaining([
+        "活动策划书.docx",
+        "活动分工表.xlsx",
+        "活动宣传海报.png",
+        "活动宣传方案.pptx",
+        "活动场地平面图.pdf",
+        "活动素材包.zip",
+        "活动签到表.xlsx",
+        "嘉宾邀请话术.md",
+        "AI活动流程摘要.md",
+      ]),
+    );
+    expect(filenames.some((name) => name.endsWith("-SKILL.md"))).toBe(true);
+
+    expect(
+      await db.select({ id: skills.id }).from(skills).where(eq(skills.userId, guest.id)),
+    ).toHaveLength(1);
+    expect(
+      await db.select({ id: apiTokens.id }).from(apiTokens).where(eq(apiTokens.userId, guest.id)),
+    ).toHaveLength(1);
+    expect(
+      await db
+        .select({ id: personalContexts.id })
+        .from(personalContexts)
+        .where(eq(personalContexts.userId, guest.id)),
+    ).toHaveLength(1);
+    expect(
+      await db
+        .select({ taskId: userTaskPins.taskId })
+        .from(userTaskPins)
+        .where(eq(userTaskPins.userId, guest.id)),
+    ).toHaveLength(1);
+    const projectTasks = await db
+      .select({ pinnedAt: tasks.pinnedAt })
+      .from(tasks)
+      .where(eq(tasks.projectId, eventProject.id));
+    expect(projectTasks.some((t) => t.pinnedAt !== null)).toBe(true);
+  });
+
+  it("清理体验账号时一并删除示例成员与示例会话数据", async () => {
+    const guest = await createGuestAccount();
+    const [guestTeam] = await db
+      .select({ id: teams.id })
+      .from(teams)
+      .innerJoin(teamMembers, eq(teamMembers.teamId, teams.id))
+      .where(eq(teamMembers.userId, guest.id));
+    const peerIds = (
+      await db
+        .select({ id: users.id })
+        .from(users)
+        .where(sql`${users.email} like ${`sample-${guest.id}-%@guest.local`}`)
+    ).map((r) => r.id);
+    expect(peerIds).toHaveLength(3);
+
+    await db
+      .update(users)
+      .set({ guestExpiresAt: new Date(Date.now() - 1000) })
+      .where(eq(users.id, guest.id));
+    expect(await cleanupExpiredGuests()).toBe(1);
+
+    expect(
+      await db.select({ id: users.id }).from(users).where(inArray(users.id, peerIds)),
+    ).toHaveLength(0);
+    expect(
+      await db.select({ id: dmGroups.id }).from(dmGroups).where(eq(dmGroups.ownerId, guest.id)),
+    ).toHaveLength(0);
+    expect(
+      await db.select({ id: dmMessages.id }).from(dmMessages).where(eq(dmMessages.senderId, guest.id)),
+    ).toHaveLength(0);
+    const [teamProposals] = await db
+      .select({ id: aiProposals.id })
+      .from(aiProposals)
+      .innerJoin(projects, eq(aiProposals.projectId, projects.id))
+      .where(eq(projects.teamId, guestTeam.id));
+    expect(teamProposals).toBeUndefined();
   });
 
   it("体验账号与正式账号在私信/群聊/团队层面互相隔离", async () => {

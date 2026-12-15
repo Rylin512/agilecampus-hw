@@ -809,7 +809,7 @@ export function LibraryBrowser({
         )}
       </div>
 
-      <ScrollReveal as="section" className="library-ops ac-card overflow-hidden p-0">
+      <ScrollReveal as="section" className="library-ops ac-card overflow-hidden p-0" data-tutorial="library-ops">
         <div className="flex items-center justify-between px-4 py-2.5">
           <h2 className="text-sm font-semibold text-ink">操作日志</h2>
           <span className="text-xs text-ink-faint">{operations.length} 条</span>

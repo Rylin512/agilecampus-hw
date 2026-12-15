@@ -114,7 +114,7 @@ export default async function SettingsPage({
           </p>
         </header>
 
-        <nav aria-label="AI配置模块" className="flex flex-wrap items-center gap-1.5">
+        <nav aria-label="AI配置模块" className="flex flex-wrap items-center gap-1.5" data-tutorial="settings-tabs">
           {SETTINGS_TABS.map((item) => {
             const isActive = item.key === tab;
             return (

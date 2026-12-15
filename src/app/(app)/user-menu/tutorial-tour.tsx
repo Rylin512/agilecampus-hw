@@ -29,6 +29,8 @@ type TourStage = {
   resolvePath?: () => string | null;
   /** 页面就绪判定：返回 true 才启动本阶段。 */
   ready?: () => boolean;
+  /** 导航前判断：返回 true 则跳过本阶段（例如当前账号没有示例群聊）。 */
+  skip?: () => boolean;
   /** 进入阶段前（例如打开消息抽屉 / AI 助手面板）。 */
   onEnter?: () => Promise<void>;
   steps: TourStepDef[];
@@ -70,6 +72,14 @@ function openedPanel(selector: string): Element | null {
   if (!el) return null;
   const rect = el.getBoundingClientRect();
   return rect.width > 20 && rect.left < window.innerWidth ? el : null;
+}
+
+/** 比较路由时带 query（AI 配置按 ?tab= 分模块）；不含 query 的目标只看 pathname */
+function routeMatches(target: string): boolean {
+  if (target.includes("?")) {
+    return `${window.location.pathname}${window.location.search}` === target;
+  }
+  return window.location.pathname === target;
 }
 
 const STAGES: TourStage[] = [
@@ -132,7 +142,7 @@ const STAGES: TourStage[] = [
         element: '[data-widget-type="task_board"]',
         fallback: '[data-tutorial="workbench-dashboard"]',
         title: "我的任务看板",
-        description: "汇总分配给你的任务，可直接拖动卡片改变状态；点击卡片标题进入任务详情。",
+        description: "汇总分配给你的任务，可直接拖动卡片改变状态；点击卡片标题进入任务详情，右上角图钉可把任务个人置顶到我自己的工作台。",
         side: "bottom",
         align: "center",
         quick: true,
@@ -159,7 +169,25 @@ const STAGES: TourStage[] = [
         element: '[data-widget-type="library"]',
         fallback: '[data-tutorial="workbench-dashboard"]',
         title: "资源库入口",
-        description: "任务附件、私信/群文件与助手生成的文件会汇总到资源库，点击「进入」即可查看。",
+        description: "任务附件、私信/群文件与助手生成的文件会汇总到资源库；示例账号包含 Markdown、CSV、Word、Excel、PPT、PDF、图片与压缩包等多种类型，点击「进入」即可查看。",
+        side: "top",
+        align: "center",
+        quick: true,
+      },
+      {
+        element: '[data-widget-type="approvals"]',
+        fallback: '[data-tutorial="workbench-dashboard"]',
+        title: "待办审批",
+        description: "你是审批人时，这里会汇总任务完成申请、资源占用申请与项目结题申请；示例账号已预置待审批的任务完成与资源占用申请，可直接点击通过或拒绝。",
+        side: "top",
+        align: "center",
+        quick: true,
+      },
+      {
+        element: '[data-widget-type="resource_usage"]',
+        fallback: '[data-tutorial="workbench-dashboard"]',
+        title: "团队资源占用",
+        description: "查看所在团队共享资源（GPU、设备、场地等）的占用中与已结束记录；点击资源名可进入团队资源占用页登记或结束占用。",
         side: "top",
         align: "center",
         quick: true,
@@ -192,7 +220,7 @@ const STAGES: TourStage[] = [
         element: '[data-tutorial="team-actions"]',
         fallback: '[data-tutorial="team-list"]',
         title: "团队功能入口",
-        description: "从团队卡片进入项目、资源库、资源占用、成员管理、标签与权限管理；管理员可在这里解散团队，成员可退出团队。",
+        description: "从团队卡片进入项目、资源库、资源占用、成员管理、标签与权限管理；权限管理里还能授予「项目看板置顶」等四项权限，管理员可在这里解散团队，成员可退出团队。",
         side: "top",
         align: "center",
       },
@@ -219,6 +247,41 @@ const STAGES: TourStage[] = [
         side: "top",
         align: "center",
         interactive: true,
+      },
+    ],
+  },
+  {
+    key: "team-resources",
+    resolvePath: () => {
+      const m = window.location.pathname.match(/^\/teams\/[0-9a-f-]{36}\/projects$/i);
+      return m ? `/teams/${m[0].split("/")[2]}/resources` : null;
+    },
+    ready: () => Boolean(document.querySelector('[data-tutorial="team-resources-page"]')),
+    steps: [
+      {
+        element: '[data-tutorial="team-resources-page"]',
+        fallback: "main",
+        title: "团队资源占用",
+        description: "登记谁在何时占用了哪项共享资源；示例团队已预置占用中与已结束的记录，并有一份待审批的资源占用申请。",
+        side: "bottom",
+        align: "center",
+      },
+      {
+        element: '[data-tutorial="resource-form"]',
+        fallback: '[data-tutorial="team-resources-page"]',
+        title: "登记资源占用",
+        description: "填写资源名称、用途与起止时间；有资源审核权的成员登记后立即生效，其他成员登记会进入待办审批。",
+        side: "top",
+        align: "center",
+        interactive: true,
+      },
+      {
+        element: '[data-tutorial="resource-list"]',
+        fallback: '[data-tutorial="team-resources-page"]',
+        title: "占用记录与用时统计",
+        description: "左侧记录标出占用中与已结束时長，可在本人或管理员权限下结束占用；上方按成员与资源统计用时。",
+        side: "top",
+        align: "center",
       },
     ],
   },
@@ -271,9 +334,19 @@ const STAGES: TourStage[] = [
         element: '[data-tutorial="project-subnav"]',
         fallback: '[data-tutorial="project-header"]',
         title: "视图导航",
-        description: "看板适合日常推进；时间线看排期，流程图与关系图看依赖，燃尽/贡献度用于复盘；「团队资源库」直达团队文件。",
+        description: "看板适合日常推进；时间线看排期，流程图与关系图看依赖，燃尽/贡献度用于复盘；右侧「项目 Skill」查看团队沉淀，并支持 AI 归纳精简。",
         side: "bottom",
         align: "center",
+      },
+      {
+        element: '[data-tutorial="project-skill-shortcut"]',
+        fallback: '[data-tutorial="project-subnav"]',
+        title: "项目 Skill",
+        description: "点这里查看本项目 SKILL.md 规范与排坑记录；群聊里批准的 Skill 草稿会自动追加进来，也可以点「AI 归纳精简」生成新旧 Diff 后确认写入资源库。",
+        side: "bottom",
+        align: "end",
+        interactive: true,
+        quick: true,
       },
       {
         element: '[data-tutorial="project-overview"]',
@@ -313,10 +386,29 @@ const STAGES: TourStage[] = [
         element: '[data-tutorial="project-board"]',
         fallback: '[data-tutorial="project-page"]',
         title: "项目看板",
-        description: "拖动任务卡片即可切换待办 / 进行中 / 已完成等状态（待审批任务会归入待审批列）；点击卡片标题进入任务详情，卡片底部还能看到子任务进度。",
+        description: "拖动任务卡片即可切换待办 / 进行中 / 已完成等状态（待审批任务会归入待审批列）；点击卡片标题进入任务详情。卡片右上角图钉可把任务置顶到项目看板（团队可见），工作台中则是个人置顶。",
         side: "top",
         align: "center",
         quick: true,
+      },
+      {
+        element: '[data-ghost-proposal-id]',
+        fallback: '[data-tutorial="project-board"]',
+        title: "幽灵卡片与防幻觉护栏",
+        description: "盘古守望、外部 MCP 与群聊听诊生成的提案会先以「幽灵卡」停在看板上，不会直接修改真实任务。点卡片上的盾牌分数查看 6 维确定性护栏与盘古复核，再选择采纳落库（30 秒内可一键回滚）或忽略。",
+        side: "top",
+        align: "center",
+        interactive: true,
+        quick: true,
+      },
+      {
+        element: '[data-tutorial="project-task-pin"]',
+        fallback: '[data-tutorial="project-board"]',
+        title: "项目置顶",
+        description: "有「项目看板置顶」权限的成员可点击卡片右上角图钉，把关键任务固定到所在列最前；置顶对团队所有人可见，与工作台的个人置顶互不影响。",
+        side: "bottom",
+        align: "center",
+        interactive: true,
       },
       {
         element: '[data-tutorial="project-task-database"]',
@@ -433,7 +525,7 @@ const STAGES: TourStage[] = [
         element: '[data-tutorial="library-browser"]',
         fallback: '[data-tutorial="library-page"]',
         title: "资源库",
-        description: "任务附件、私信/群文件与助手生成的文件会汇总到这里；同名文件自动合并为多个版本，示例账号的附件已自动汇总。",
+        description: "任务附件、私信/群文件、群文件与助手生成的文件会汇总到这里；同名文件自动合并为多个版本，示例账号已预置 Markdown、CSV、Word、Excel、PPT、PDF、图片、JSON 与压缩包等多种文件类型。",
         side: "bottom",
         align: "center",
       },
@@ -459,14 +551,14 @@ const STAGES: TourStage[] = [
         element: '[data-tutorial="library-list"]',
         fallback: '[data-tutorial="library-browser"]',
         title: "文件夹与文件列表",
-        description: "默认按来源分文件夹（任务附件/私信/群聊/助手生成/手动上传）；点击文件可预览最新版、恢复历史版本或在线编辑；右键文件/文件夹可重命名、移动、复制、删除和查看属性。",
+        description: "默认按来源分文件夹（任务附件/私信/群聊/助手生成/手动上传，团队库另有项目 Skill）；点击文件可预览最新版、恢复历史版本或在线编辑 Word/Excel/PPT/文本；右键文件或文件夹可重命名、移动、复制、删除和查看属性。",
         side: "top",
         align: "center",
         interactive: true,
         quick: true,
       },
       {
-        element: ".library-ops",
+        element: '[data-tutorial="library-ops"], .library-ops',
         fallback: '[data-tutorial="library-browser"]',
         title: "操作日志",
         description: "记录谁在何时上传、同步、重命名、移动、恢复版本或删除了文件，方便团队追溯文件变更。",
@@ -488,7 +580,7 @@ const STAGES: TourStage[] = [
         element: '[data-tutorial="messages-page"]',
         fallback: "main",
         title: "消息中心",
-        description: "顶栏「消息」打开消息中心，支持私信、群聊、群文件和审批通知；右上角可在整页与右侧浮窗模式间切换。",
+        description: "顶栏「消息」打开消息中心，支持个人私信、群聊、群文件和审批系统消息；示例账号已预置示例个人聊天与「校园活动策划讨论群」。",
         side: "left",
         align: "center",
       },
@@ -505,15 +597,16 @@ const STAGES: TourStage[] = [
         element: '[data-tutorial="messages-conv-list"]',
         fallback: '[data-tutorial="messages-sidebar"]',
         title: "会话列表与系统消息",
-        description: "私信、群聊和系统消息统一列在这里，未读有红点；系统消息里可查看并处理任务完成、资源占用与结题审批。",
+        description: "私信、群聊和系统消息统一列在这里，未读有红点；示例账号的「示例成员·林夏」私信和「校园活动策划讨论群」都已准备好，系统消息里可查看并处理任务完成、资源占用与结题审批。",
         side: "right",
         align: "center",
+        quick: true,
       },
       {
         element: '[data-tutorial="messages-composer"]',
         fallback: '[data-tutorial="messages-page"]',
         title: "发送消息与群文件",
-        description: "Enter 发送、Shift+Enter 换行；可上传本地附件或从资源库选取文件；群聊里还可打开群文件并同步到团队/个人资源库。",
+        description: "Enter 发送、Shift+Enter 换行；可上传本地附件或从资源库选取文件；群聊里点上方「群文件」可预览并把群文件同步到团队/个人资源库（实时跟进或仅当前版本）。",
         side: "top",
         align: "center",
         interactive: true,
@@ -521,15 +614,58 @@ const STAGES: TourStage[] = [
     ],
   },
   {
-    key: "settings",
-    path: "/settings",
-    ready: () => Boolean(document.querySelector('[data-tutorial="settings-page"]')),
+    key: "messages-group",
+    onEnter: async () => {
+      const btn = document.querySelector<HTMLButtonElement>(
+        '[data-tutorial="messages-conv-list"] [data-conv-kind="group"]',
+      );
+      if (btn) btn.click();
+      await sleep(500);
+    },
+    skip: () =>
+      !document.querySelector('[data-tutorial="messages-conv-list"] [data-conv-kind="group"]'),
+    ready: () => Boolean(document.querySelector('[data-tutorial="messages-group-thread"]')),
+    steps: [
+      {
+        element: '[data-tutorial="messages-group-thread"]',
+        fallback: '[data-tutorial="messages-page"]',
+        title: "群聊确认卡与气泡听诊",
+        description: "群聊里的明确分工或团队共识会被盘点成待确认提案：气泡下方出现「一键上看板 / 批准沉淀」迷你条，或显示完整的交互确认卡；点体检按钮可查看 6 维护栏，批准后落库并支持 30 秒回滚。",
+        side: "top",
+        align: "center",
+        interactive: true,
+        quick: true,
+      },
+      {
+        element: '[data-tutorial="messages-group-files"]',
+        fallback: '[data-tutorial="messages-page"]',
+        title: "群文件同步到资源库",
+        description: "打开群文件可预览/下载群内附件，还能选择存入个人或团队资源库、挑选文件夹，并决定「实时跟进同群同名新版本」或「仅同步当前版本」。",
+        side: "bottom",
+        align: "center",
+        interactive: true,
+      },
+    ],
+  },
+  {
+    key: "settings-assistant",
+    path: "/settings?tab=assistant",
+    ready: () => Boolean(document.querySelector('[data-tutorial="ai-helper-settings"]')),
     steps: [
       {
         element: '[data-tutorial="settings-page"]',
         fallback: "main",
         title: "AI 配置",
-        description: "顶栏「AI配置」进入这里：管理右侧 AI 助手的记忆与个人背景、技能，以及供外部程序使用的个人访问令牌。",
+        description: "顶栏「AI配置」进入这里：按模块管理助手记忆、个人技能、访问令牌与开放控制台。",
+        side: "bottom",
+        align: "center",
+        quick: true,
+      },
+      {
+        element: '[data-tutorial="settings-tabs"]',
+        fallback: '[data-tutorial="settings-page"]',
+        title: "AI 配置模块",
+        description: "助手与记忆、个人技能、访问令牌、开放控制台四个模块统一在顶部胶囊 Tab 切换。",
         side: "bottom",
         align: "center",
       },
@@ -537,25 +673,73 @@ const STAGES: TourStage[] = [
         element: '[data-tutorial="ai-helper-settings"]',
         fallback: '[data-tutorial="settings-page"]',
         title: "助手记忆与个人背景",
-        description: "设置每轮发送给助手的上下文条数，维护它了解你的个人背景，还可以导入/导出记忆或清空历史对话。",
+        description: "设置每轮发送给助手的上下文条数，维护它了解你的个人背景（示例账号已预置一条个人背景），还可以导入/导出记忆或清空历史对话。",
         side: "top",
         align: "center",
         interactive: true,
       },
+    ],
+  },
+  {
+    key: "settings-skills",
+    path: "/settings?tab=skills",
+    ready: () => Boolean(document.querySelector('[data-tutorial="ai-skills"]')),
+    steps: [
       {
         element: '[data-tutorial="ai-skills"]',
         fallback: '[data-tutorial="settings-page"]',
         title: "技能管理",
-        description: "启用内置技能或新建自定义技能，让助手按你固定的工作流处理任务。",
+        description: "启用内置技能，或导入/手写自定义技能；示例账号已预置「活动策划进度同步」技能。技能是给助手看的工作流说明，只属于你个人。",
+        side: "top",
+        align: "center",
+        interactive: true,
+        quick: true,
+      },
+    ],
+  },
+  {
+    key: "settings-tokens",
+    path: "/settings?tab=tokens",
+    ready: () => Boolean(document.querySelector('[data-tutorial="personal-tokens"]')),
+    steps: [
+      {
+        element: '[data-tutorial="personal-tokens"]',
+        fallback: '[data-tutorial="settings-page"]',
+        title: "个人访问令牌与治理策略",
+        description: "令牌供 Claude Code 等外部程序以你的身份调用 API；可设置「幽灵审阅 / 直写」执行模式和权限域，示例账号已预置一枚幽灵审阅令牌，令牌明文只在生成时显示一次。",
+        side: "top",
+        align: "center",
+      },
+    ],
+  },
+  {
+    key: "settings-mcp",
+    path: "/settings?tab=mcp",
+    ready: () => Boolean(document.querySelector('[data-tutorial="mcp-hub"]')),
+    steps: [
+      {
+        element: '[data-tutorial="mcp-hub"]',
+        fallback: '[data-tutorial="settings-page"]',
+        title: "开放控制台与 MCP",
+        description: "把全平台动作以标准 MCP 工具开放给 Claude Code、Cursor、OpenCode 等外部智能体；幽灵审阅令牌下的写操作只生成待你拍板的提案，示例幽灵卡中有一条「Claude Code via MCP」来源的提案。",
+        side: "top",
+        align: "center",
+        quick: true,
+      },
+      {
+        element: '[data-tutorial="mcp-sandbox"]',
+        fallback: '[data-tutorial="mcp-hub"]',
+        title: "幽灵模式现场试跑",
+        description: "选一个工具、目标项目或任务直接试跑：写操作一律只生成幽灵提案，不修改任何真实数据，生成的提案可去项目看板或群聊里拍板。",
         side: "top",
         align: "center",
         interactive: true,
       },
       {
-        element: '[data-tutorial="personal-tokens"]',
-        fallback: '[data-tutorial="settings-page"]',
-        title: "个人访问令牌",
-        description: "生成或撤销个人访问令牌，供 Claude Code 等外部程序以你的身份调用 API；令牌仅生成时显示一次，权限等同本人，泄露请立即撤销。",
+        element: '[data-tutorial="external-webhook"]',
+        fallback: '[data-tutorial="mcp-hub"]',
+        title: "外部自治 Bot 双向 Webhook",
+        description: "外部 Bot 可通过入站 Webhook 提交提案并带 HMAC 验签；站内提案创建/决策时也会异步推送出站事件（X-AgileCampus-Event / Signature），展开可看 cURL 与 JSON 示例。",
         side: "top",
         align: "center",
       },
@@ -573,7 +757,7 @@ const STAGES: TourStage[] = [
         element: "#assistant-panel",
         fallback: "main",
         title: "AI 助手",
-        description: "右侧 AI 助手可以跨项目问事、读取任务/消息/资源库；写操作会先生成待确认草案，确认后才会执行，不会擅自落库。",
+        description: "右侧 AI 助手可以跨项目问事、读取任务/消息/资源库；写操作会先生成待确认草案，确认后才会执行。右上角可在右侧浮窗与整页模式之间切换。",
         side: "left",
         align: "center",
         quick: true,
@@ -588,14 +772,32 @@ const STAGES: TourStage[] = [
         quick: true,
       },
       {
+        element: '[data-tutorial="assistant-project-context"]',
+        fallback: "#assistant-panel",
+        title: "项目上下文",
+        description: "可选择这一轮对话带入哪个项目；不手动选择时默认跟随当前页面（在项目页打开会自动带入该项目）。",
+        side: "bottom",
+        align: "center",
+        interactive: true,
+      },
+      {
         element: "#assistant-panel .agent-composer-input",
         fallback: "#assistant-panel",
         title: "向助手提问",
-        description: "在输入框描述你的问题，例如总结项目进度、起草任务、整理资料或检查资源库文件。",
+        description: "支持纯回车发送、Shift+Enter 换行与输入法选词保护；可直接粘贴或拖拽截图上传（助手会当文件读取/转存），也能从资源库选附件作为上下文。",
         side: "top",
         align: "center",
         interactive: true,
         quick: true,
+      },
+      {
+        element: '[data-tutorial="assistant-mode-toggle"]',
+        fallback: "#assistant-panel",
+        title: "整页 / 浮窗切换",
+        description: "点这里可在右侧浮窗与整页 AI 助手之间切换；整页模式适合长对话与多附件整理，切回浮窗会回到进入助手前的页面。",
+        side: "bottom",
+        align: "center",
+        interactive: true,
       },
     ],
   },
@@ -711,14 +913,19 @@ export function TutorialTour({
         await startStage(stageIndex + 1);
         return;
       }
+      if (stage.skip?.()) {
+        dropSteps(stage);
+        await startStage(stageIndex + 1);
+        return;
+      }
 
-      if (path && window.location.pathname !== path) {
+      if (path && !routeMatches(path)) {
         router.push(path);
       }
       if (path) {
         const ok = await waitUntil(
           () =>
-            window.location.pathname === path &&
+            routeMatches(path) &&
             (stage.ready ? stage.ready() : Boolean(document.querySelector(stage.steps[0].element))),
         );
         if (!ok) {

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, lte, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   agentFiles,
@@ -24,7 +24,14 @@ export async function cleanupExpiredGuests(limit = 50): Promise<number> {
   const expired = await db
     .select({ id: users.id })
     .from(users)
-    .where(and(isNotNull(users.guestExpiresAt), lte(users.guestExpiresAt, new Date())))
+    .where(
+      and(
+        isNotNull(users.guestExpiresAt),
+        lte(users.guestExpiresAt, new Date()),
+        // 示例成员随主体验账号一起清理，不单独计数/单独删除
+        sql`${users.email} not like 'sample-%@guest.local'`,
+      ),
+    )
     .limit(limit);
 
   let removed = 0;
@@ -48,6 +55,17 @@ export async function deleteGuestAccount(userId: string): Promise<boolean> {
     .from(users)
     .where(eq(users.id, userId));
   if (!guest || !guest.guestExpiresAt) return false;
+
+  const samplePeerRows = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        sql`${users.email} like ${`sample-${userId}-%@guest.local`}`,
+        isNotNull(users.guestExpiresAt),
+      ),
+    );
+  const samplePeerIds = samplePeerRows.map((r) => r.id);
 
   // 只删除「纯体验成员」的团队；若因异常混入正式成员，绝不删除该团队
   const memberships = await db
@@ -108,6 +126,7 @@ export async function deleteGuestAccount(userId: string): Promise<boolean> {
     for (const row of rows) if (row.key) blobKeys.add(row.key);
   };
 
+  const uploaderIds = [userId, ...samplePeerIds];
   if (guestTaskIds.length > 0) {
     addKeys(
       await db
@@ -115,7 +134,7 @@ export async function deleteGuestAccount(userId: string): Promise<boolean> {
         .from(taskAttachments)
         .where(
           or(
-            eq(taskAttachments.uploaderId, userId),
+            inArray(taskAttachments.uploaderId, uploaderIds),
             inArray(taskAttachments.taskId, guestTaskIds),
           )!,
         ),
@@ -125,7 +144,7 @@ export async function deleteGuestAccount(userId: string): Promise<boolean> {
       await db
         .select({ key: taskAttachments.storageKey })
         .from(taskAttachments)
-        .where(eq(taskAttachments.uploaderId, userId)),
+        .where(inArray(taskAttachments.uploaderId, uploaderIds)),
     );
   }
 
@@ -157,13 +176,13 @@ export async function deleteGuestAccount(userId: string): Promise<boolean> {
     await db
       .select({ key: dmAttachments.storageKey })
       .from(dmAttachments)
-      .where(eq(dmAttachments.uploaderId, userId)),
+      .where(inArray(dmAttachments.uploaderId, uploaderIds)),
   );
   addKeys(
     await db
       .select({ key: agentFiles.storageKey })
       .from(agentFiles)
-      .where(eq(agentFiles.ownerId, userId)),
+      .where(inArray(agentFiles.ownerId, uploaderIds)),
   );
   if (guestLibIds.length > 0) {
     addKeys(
@@ -207,9 +226,15 @@ export async function deleteGuestAccount(userId: string): Promise<boolean> {
       await tx.delete(teams).where(inArray(teams.id, guestTeamIds));
     }
     // 兜底清掉仍挂在正式任务上的体验账号痕迹（正常隔离下不会出现）
-    await tx.delete(taskAttachments).where(eq(taskAttachments.uploaderId, userId));
-    await tx.delete(taskActivities).where(eq(taskActivities.actorId, userId));
-    await tx.delete(documents).where(eq(documents.createdById, userId));
+    await tx.delete(taskAttachments).where(inArray(taskAttachments.uploaderId, uploaderIds));
+    await tx.delete(taskActivities).where(inArray(taskActivities.actorId, uploaderIds));
+    await tx.delete(documents).where(inArray(documents.createdById, uploaderIds));
+    // 示例成员只随主体验账号一起删除；已转正的示例成员 guestExpiresAt 为 null 不会被删
+    if (samplePeerIds.length > 0) {
+      await tx
+        .delete(users)
+        .where(and(inArray(users.id, samplePeerIds), isNotNull(users.guestExpiresAt)));
+    }
     await tx
       .delete(users)
       .where(and(eq(users.id, userId), isNotNull(users.guestExpiresAt)));

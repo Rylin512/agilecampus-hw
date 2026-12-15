@@ -47,7 +47,7 @@ export default async function ResourcesPage({
   const needsApproval = !hasPermission(me.role, me, "resource");
 
   return (
-    <main className="mx-auto max-w-3xl space-y-8 py-5 sm:py-8">
+    <main className="mx-auto max-w-3xl space-y-8 py-5 sm:py-8" data-tutorial="team-resources-page">
       <header className="space-y-1">
         <Link href="/teams" className="back-link">
           ← 我的团队
@@ -98,7 +98,7 @@ export default async function ResourcesPage({
       </div>
 
       {/* 占用记录 */}
-      <section className="space-y-3">
+      <section className="space-y-3" data-tutorial="resource-list">
         <h2 className="font-display text-lg font-semibold text-ink">占用记录</h2>
         {usages.length === 0 ? (
           <div className="ac-card p-8 text-center text-sm text-ink-soft">

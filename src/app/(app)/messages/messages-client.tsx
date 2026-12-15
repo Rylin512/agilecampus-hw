@@ -2015,6 +2015,7 @@ export function MessagesClient({
                       <button
                         type="button"
                         onClick={() => selectDm(c)}
+                        data-conv-kind="dm"
                         className={rowCls(selection?.kind === "dm" && selection.id === c.peerId)}
                       >
                         <Avatar name={c.peerName} url={c.peerAvatarUrl} className="h-10 w-10 text-base" />
@@ -2044,6 +2045,7 @@ export function MessagesClient({
                       <button
                         type="button"
                         onClick={() => selectGroup(c)}
+                        data-conv-kind="group"
                         className={rowCls(selection?.kind === "group" && selection.id === c.groupId)}
                       >
                         <Avatar name={c.name} className="h-10 w-10 text-base" />
@@ -2181,6 +2183,7 @@ export function MessagesClient({
                       <button
                         type="button"
                         onClick={() => void toggleGroupFiles()}
+                        data-tutorial="messages-group-files"
                         className={`ac-btn-ghost shrink-0 whitespace-nowrap px-2.5 py-1 text-xs ${groupFilesOpen ? "is-active" : ""}`}
                         title="查看并同步群文件到资源库"
                       >
@@ -2426,6 +2429,7 @@ export function MessagesClient({
               <div
                 ref={listRef}
                 onScroll={handleListScroll}
+                data-tutorial="messages-group-thread"
                 className="message-thread min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
               >
                 {msgs.length === 0 && groupCardProposals.length === 0 && (

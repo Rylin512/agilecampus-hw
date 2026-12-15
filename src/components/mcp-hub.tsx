@@ -191,7 +191,7 @@ export function McpHub({ baseUrl, tools, labels, projects, tasks }: Props) {
   const webhookEndpoint = `${origin}${EXTERNAL_WEBHOOK_PATH}`;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" data-tutorial="mcp-hub">
       <ConnectionCard endpoint={endpoint} />
       <ToolCatalog tools={tools} labels={labels} />
       <SandboxPanel projects={projects} tasks={tasks} />
@@ -202,7 +202,7 @@ export function McpHub({ baseUrl, tools, labels, projects, tasks }: Props) {
 
 function ConnectionCard({ endpoint }: { endpoint: string }) {
   return (
-    <section className="ac-card space-y-4 p-5">
+    <section className="ac-card space-y-4 p-5" data-tutorial="mcp-connection">
       <div className="space-y-1">
         <h3 className="font-display text-base font-semibold text-ink">MCP 接入</h3>
         <p className="text-sm text-ink-soft">
@@ -327,7 +327,7 @@ function ToolCatalog({ tools, labels }: { tools: McpHubTool[]; labels: McpHubLab
   );
 
   return (
-    <section className="ac-card space-y-4 p-5">
+    <section className="ac-card space-y-4 p-5" data-tutorial="mcp-tools">
       <div className="space-y-1">
         <h3 className="font-display text-base font-semibold text-ink">工具目录</h3>
         <p className="text-sm text-ink-soft">
@@ -587,7 +587,7 @@ function SandboxPanel({ projects, tasks }: { projects: ProjectOption[]; tasks: T
   const needsTask = tool === "task.update" || tool === "task.complete";
 
   return (
-    <section className="ac-card space-y-4 p-5">
+    <section className="ac-card space-y-4 p-5" data-tutorial="mcp-sandbox">
       <div className="space-y-1">
         <h3 className="font-display text-base font-semibold text-ink">幽灵模式现场试跑</h3>
         <p className="text-sm text-ink-soft">
@@ -863,7 +863,7 @@ function ExternalWebhookCard({ endpoint }: { endpoint: string }) {
   const payloadText = useMemo(() => webhookPayloadSample(), []);
 
   return (
-    <section className="ac-card p-5">
+    <section className="ac-card p-5" data-tutorial="external-webhook">
       <details className="group">
         <summary className="flex cursor-pointer list-none items-start justify-between gap-3 select-none [&::-webkit-details-marker]:hidden">
           <div className="min-w-0 space-y-1.5">

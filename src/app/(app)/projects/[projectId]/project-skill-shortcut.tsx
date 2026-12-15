@@ -12,6 +12,7 @@ export function ProjectSkillShortcut({ projectId }: { projectId: string }) {
         type="button"
         onClick={() => setOpen(true)}
         className="ac-btn-ghost proj-nav-link whitespace-nowrap"
+        data-tutorial="project-skill-shortcut"
         title="查看本项目 SKILL.md 或一键 AI 归纳精简"
       >
         <svg
