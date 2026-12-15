@@ -194,8 +194,8 @@ export function McpHub({ baseUrl, tools, labels, projects, tasks }: Props) {
     <div className="space-y-6" data-tutorial="mcp-hub">
       <ConnectionCard endpoint={endpoint} />
       <ToolCatalog tools={tools} labels={labels} />
-      <SandboxPanel projects={projects} tasks={tasks} />
       <ExternalWebhookCard endpoint={webhookEndpoint} />
+      <SandboxPanel projects={projects} tasks={tasks} />
     </div>
   );
 }

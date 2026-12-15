@@ -385,12 +385,6 @@
   text-align: center;
   line-height: 1.75;
 }
-.message-empty::before {
-  content: "💬";
-  display: block;
-  margin-bottom: 10px;
-  font-size: 1.4rem;
-}
 .messages-page {
   padding-top: 0.25rem;
 }
@@ -723,9 +717,6 @@
   border-radius: 1.35rem;
   background: color-mix(in srgb, var(--color-canvas) 80%, transparent);
   text-align: center;
-}
-.message-empty::before {
-  display: none;
 }
 .message-empty-card {
   display: grid;
