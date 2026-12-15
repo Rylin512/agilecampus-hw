@@ -64,6 +64,7 @@ describe("团队权限模型", () => {
       taskDone: true,
       resource: true,
       project: true,
+      pinTask: true,
     });
     expect(await isApproverAnywhere(teacher.id)).toBe(false);
     expect(await isApproverAnywhere(student.id)).toBe(false);
@@ -113,7 +114,32 @@ describe("团队权限模型", () => {
     const members = await listMembersWithPermissions(team.id);
     const adminM = members.find((m) => m.userId === admin.id)!;
     const teacherM = members.find((m) => m.userId === teacher.id)!;
-    expect(adminM.permissions).toEqual({ taskDone: true, resource: true, project: true });
-    expect(teacherM.permissions).toEqual({ taskDone: false, resource: true, project: false });
+    expect(adminM.permissions).toEqual({
+      taskDone: true,
+      resource: true,
+      project: true,
+      pinTask: true,
+    });
+    expect(teacherM.permissions).toEqual({
+      taskDone: false,
+      resource: true,
+      project: false,
+      pinTask: false,
+    });
+  });
+
+  it("项目看板置顶权限（pin_task）默认不勾选，管理员恒有，可按人授予与收回", async () => {
+    const { admin, student, team } = await scene();
+    let members = await listMembersWithPermissions(team.id);
+    expect(members.find((m) => m.userId === student.id)!.permissions.pinTask).toBe(false);
+    expect(members.find((m) => m.userId === admin.id)!.permissions.pinTask).toBe(true);
+
+    await setMemberPermission(admin.id, team.id, student.id, "pin_task", true);
+    members = await listMembersWithPermissions(team.id);
+    expect(members.find((m) => m.userId === student.id)!.permissions.pinTask).toBe(true);
+
+    await setMemberPermission(admin.id, team.id, student.id, "pin_task", false);
+    members = await listMembersWithPermissions(team.id);
+    expect(members.find((m) => m.userId === student.id)!.permissions.pinTask).toBe(false);
   });
 });

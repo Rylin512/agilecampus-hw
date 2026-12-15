@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildWorkbenchStats } from "@/lib/workbench-stats";
-import { isOverdueTask, sortBoardTasks } from "@/lib/workbench-order";
+import { isOverdueTask, sortBoardTasks, sortPinnedTasks } from "@/lib/workbench-order";
 
 /**
  * 统计口径必须和改造前的 buildTiles 完全一致：
@@ -104,5 +104,33 @@ describe("sortBoardTasks", () => {
   it("同一天的逾期任务保持服务端顺序", () => {
     const list = [task("x", "2026-10-20"), task("y", "2026-10-20"), task("z", "2026-10-20")];
     expect(sortBoardTasks(list, today).map((t) => t.id)).toEqual(["x", "y", "z"]);
+  });
+
+  it("工作台个人置顶卡片始终排最上方（按 personalPinnedAt 倒序），其余保持逾期优先规则", () => {
+    const list = [
+      { ...task("overdue", "2026-10-01"), personalPinnedAt: null },
+      { ...task("pin-older", "2026-11-01"), personalPinnedAt: "2026-10-24T08:00:00.000Z" },
+      { ...task("normal", null), personalPinnedAt: null },
+      { ...task("pin-newer", "2026-11-05"), personalPinnedAt: "2026-10-24T10:00:00.000Z" },
+    ];
+    expect(sortBoardTasks(list, today).map((t) => t.id)).toEqual([
+      "pin-newer",
+      "pin-older",
+      "overdue",
+      "normal",
+    ]);
+  });
+});
+
+describe("sortPinnedTasks", () => {
+  it("项目页已置顶卡片排最上方（按 pinnedAt 倒序），未置顶保持原有顺序", () => {
+    const list = [
+      { id: "a", pinnedAt: null },
+      { id: "b", pinnedAt: "2026-10-24T08:00:00.000Z" },
+      { id: "c", pinnedAt: null },
+      { id: "d", pinnedAt: "2026-10-24T12:00:00.000Z" },
+      { id: "e", pinnedAt: "2026-10-24T10:00:00.000Z" },
+    ];
+    expect(sortPinnedTasks(list).map((t) => t.id)).toEqual(["d", "e", "b", "a", "c"]);
   });
 });

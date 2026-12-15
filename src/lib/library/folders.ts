@@ -283,19 +283,27 @@ export async function listLibraryContents(
     ]),
   );
 
-  const liveLinks =
+  const sourceLinks =
     itemIds.length === 0
       ? []
       : await db
-          .select({ itemId: librarySourceLinks.itemId })
+          .select({
+            itemId: librarySourceLinks.itemId,
+            mode: librarySourceLinks.mode,
+            sourceType: librarySourceLinks.sourceType,
+            sourceId: librarySourceLinks.sourceId,
+          })
           .from(librarySourceLinks)
-          .where(
-            and(
-              inArray(librarySourceLinks.itemId, itemIds),
-              eq(librarySourceLinks.mode, "live"),
-            ),
-          );
-  const liveSet = new Set(liveLinks.map((l) => l.itemId));
+          .where(inArray(librarySourceLinks.itemId, itemIds));
+  const liveSet = new Set(
+    sourceLinks.filter((l) => l.mode === "live").map((l) => l.itemId),
+  );
+  const skillProjectByItem = new Map<string, string>();
+  for (const link of sourceLinks) {
+    if (link.sourceType === "project_skill") {
+      skillProjectByItem.set(link.itemId, link.sourceId);
+    }
+  }
 
   const folders: LibraryFolderView[] = folderRows.map((folder) => ({
     id: folder.id,
@@ -322,6 +330,7 @@ export async function listLibraryContents(
       currentCreatedAt: stat?.createdAt ?? null,
       versionCount: Number(stat?.versionCount ?? 1),
       live: liveSet.has(item.id),
+      skillProjectId: skillProjectByItem.get(item.id) ?? null,
       folderPath: pathOf(item.folderId),
     };
   });

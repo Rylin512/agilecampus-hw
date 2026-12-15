@@ -1,0 +1,44 @@
+/* ============================================================
+   AgileCampus 统一品牌 Logo 双主题样式
+   - 默认浅色 Soft UI：深墨蓝 #182235 + 靛蓝紫 #4F46E5 / #5850EC
+   - 暗夜玻璃（html[data-ui="glass"]）：纯白 #FFFFFF + 冷银灰 #CBD5E1 + 香槟金 #E4B863
+   - 登录门面页通过 data-brand-theme="soft" 锁定浅色版，彻底免疫暗夜模式
+   ============================================================ */
+
+.ac-brand-logo .ac-brand-left {
+  fill: #182235;
+}
+.ac-brand-logo .ac-brand-right {
+  fill: #4f46e5;
+}
+.ac-brand-logo .ac-brand-arc {
+  stroke: #5850ec;
+}
+.ac-brand-logo .ac-brand-node {
+  fill: #5850ec;
+}
+.ac-brand-logo .ac-brand-wordmark {
+  color: #182235;
+}
+
+/* 暗夜玻璃自动切换（未显式锁定 soft 时生效） */
+html[data-ui="glass"] .ac-brand-logo:not([data-brand-theme="soft"]) .ac-brand-left,
+.ac-brand-logo[data-brand-theme="glass"] .ac-brand-left {
+  fill: #ffffff;
+}
+html[data-ui="glass"] .ac-brand-logo:not([data-brand-theme="soft"]) .ac-brand-right,
+.ac-brand-logo[data-brand-theme="glass"] .ac-brand-right {
+  fill: #cbd5e1;
+}
+html[data-ui="glass"] .ac-brand-logo:not([data-brand-theme="soft"]) .ac-brand-arc,
+.ac-brand-logo[data-brand-theme="glass"] .ac-brand-arc {
+  stroke: var(--color-champagne, #e4b863);
+}
+html[data-ui="glass"] .ac-brand-logo:not([data-brand-theme="soft"]) .ac-brand-node,
+.ac-brand-logo[data-brand-theme="glass"] .ac-brand-node {
+  fill: var(--color-champagne, #e4b863);
+}
+html[data-ui="glass"] .ac-brand-logo:not([data-brand-theme="soft"]) .ac-brand-wordmark,
+.ac-brand-logo[data-brand-theme="glass"] .ac-brand-wordmark {
+  color: #ffffff;
+}

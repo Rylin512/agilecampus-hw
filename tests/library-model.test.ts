@@ -39,7 +39,7 @@ describe("资源库模型", () => {
     expect(t1.id).toBe(t2.id);
     const teamRoot = await listLibraryContents(s.owner.id, teamRef);
     expect(teamRoot.folders.map((f) => f.name).sort()).toEqual(
-      ["任务附件", "手动上传", "群文件"].sort(),
+      ["任务附件", "手动上传", "群文件", "项目 Skill"].sort(),
     );
   });
 

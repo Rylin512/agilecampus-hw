@@ -1,13 +1,56 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FolderIcon } from "@/components/file-type-icon";
-import { activeNavKey, NAV_ITEMS } from "./nav-items";
+import {
+  activeNavKey,
+  NAV_ITEMS,
+  normalizeSettingsTab,
+  SETTINGS_TABS,
+} from "./nav-items";
 
 type LibraryTeam = { id: string; name: string };
+
+type OpenMenu = "library" | "settings" | null;
+
+// 「AI配置」下拉的跳转项：单独抽成子组件读 ?tab= 高亮当前模块，并由 Suspense 包住，
+// 免得顶栏（布局层）直接用 useSearchParams 把整棵树拖成客户端渲染。
+function SettingsMenuLinks({
+  isSettingsPage,
+  onClose,
+}: {
+  isSettingsPage: boolean;
+  onClose: () => void;
+}) {
+  const searchParams = useSearchParams();
+  const currentTab = normalizeSettingsTab(searchParams.get("tab"));
+  return (
+    <>
+      {SETTINGS_TABS.map((tab) => {
+        const isCurrent = isSettingsPage && tab.key === currentTab;
+        return (
+          <Link
+            key={tab.key}
+            href={tab.href}
+            role="menuitem"
+            aria-current={isCurrent ? "page" : undefined}
+            onClick={onClose}
+            className={`flex min-h-9 items-center rounded-field px-2.5 text-sm transition-colors ${
+              isCurrent
+                ? "bg-primary-soft font-medium text-primary"
+                : "text-ink-soft hover:bg-primary-soft hover:text-primary"
+            }`}
+          >
+            {tab.label}
+          </Link>
+        );
+      })}
+    </>
+  );
+}
 
 export function NavLinks({
   className = "",
@@ -21,18 +64,21 @@ export function NavLinks({
   const navRef = useRef<HTMLElement>(null);
   const itemRefs = useRef<Record<string, HTMLElement | null>>({});
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
-  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const libraryOpen = openMenu === "library";
+  const settingsOpen = openMenu === "settings";
   const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number } | null>(
     null,
   );
   const [lastPath, setLastPath] = useState(pathname);
   const libraryRef = useRef<HTMLDivElement>(null);
+  const settingsRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   // 换页就收起下拉（含浏览器前进/后退）
   if (lastPath !== pathname) {
     setLastPath(pathname);
-    setLibraryOpen(false);
+    setOpenMenu(null);
   }
 
   // 测量当前激活项的 left/width，驱动胶囊定位；切换时平滑滑过去
@@ -46,24 +92,25 @@ export function NavLinks({
     setPill({ left: itemRect.left - navRect.left, width: itemRect.width });
   }, [active]);
 
-  // 点空白处 / Esc / 滚动 / 缩放窗口时收起资源库下拉
+  // 点空白处 / Esc / 滚动 / 缩放窗口时收起下拉（资源库与 AI配置 同一套逻辑）
   useEffect(() => {
-    if (!libraryOpen) return;
+    if (!openMenu) return;
     function onPointer(e: PointerEvent) {
       const target = e.target as Node;
       if (
         libraryRef.current?.contains(target) ||
+        settingsRef.current?.contains(target) ||
         menuRef.current?.contains(target)
       ) {
         return;
       }
-      setLibraryOpen(false);
+      setOpenMenu(null);
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setLibraryOpen(false);
+      if (e.key === "Escape") setOpenMenu(null);
     }
     function onViewportChange() {
-      setLibraryOpen(false);
+      setOpenMenu(null);
     }
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -75,7 +122,25 @@ export function NavLinks({
       window.removeEventListener("scroll", onViewportChange, true);
       window.removeEventListener("resize", onViewportChange);
     };
-  }, [libraryOpen]);
+  }, [openMenu]);
+
+  // 打开/切换下拉：按触发按钮的矩形定位（与资源库下拉一致，菜单挂 body 才能拿到毛玻璃）
+  const toggleMenu = (menu: Exclude<OpenMenu, null>) => {
+    if (openMenu === menu) {
+      setOpenMenu(null);
+      return;
+    }
+    const el = itemRefs.current[menu === "library" ? "/library" : "/settings"];
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      setMenuPos({
+        top: rect.bottom + 4,
+        left: rect.left,
+        width: Math.max(rect.width, 240),
+      });
+    }
+    setOpenMenu(menu);
+  };
 
   const itemClass = (isActive: boolean) =>
     `relative z-10 rounded-full px-3 py-1.5 text-sm transition-colors duration-300 ${
@@ -115,22 +180,7 @@ export function NavLinks({
                 type="button"
                 aria-haspopup="menu"
                 aria-expanded={libraryOpen}
-                onClick={() => {
-                  if (libraryOpen) {
-                    setLibraryOpen(false);
-                    return;
-                  }
-                  const el = itemRefs.current[item.key];
-                  if (el) {
-                    const rect = el.getBoundingClientRect();
-                    setMenuPos({
-                      top: rect.bottom + 4,
-                      left: rect.left,
-                      width: Math.max(rect.width, 240),
-                    });
-                  }
-                  setLibraryOpen(true);
-                }}
+                onClick={() => toggleMenu("library")}
                 className={`${itemClass(isActive)} inline-flex items-center gap-0.5`}
               >
                 {item.label}
@@ -159,7 +209,7 @@ export function NavLinks({
                     <Link
                       href="/library"
                       role="menuitem"
-                      onClick={() => setLibraryOpen(false)}
+                      onClick={() => setOpenMenu(null)}
                       className="flex min-h-9 items-center rounded-field px-2.5 text-sm text-ink-soft hover:bg-primary-soft hover:text-primary"
                     >
                       个人资源库
@@ -177,7 +227,7 @@ export function NavLinks({
                           key={team.id}
                           href={`/teams/${team.id}/library`}
                           role="menuitem"
-                          onClick={() => setLibraryOpen(false)}
+                          onClick={() => setOpenMenu(null)}
                           className="flex min-h-9 items-center gap-2 rounded-field px-2.5 text-sm text-ink-soft hover:bg-primary-soft hover:text-primary"
                           title={team.name}
                         >
@@ -186,6 +236,59 @@ export function NavLinks({
                         </Link>
                       ))
                     )}
+                  </div>,
+                  document.body,
+                )}
+            </div>
+          );
+        }
+
+        if (item.key === "/settings") {
+          return (
+            <div
+              key={item.key}
+              ref={(el) => {
+                settingsRef.current = el;
+              }}
+              className="relative"
+            >
+              <button
+                ref={(el) => {
+                  itemRefs.current[item.key] = el;
+                }}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={settingsOpen}
+                onClick={() => toggleMenu("settings")}
+                className={`${itemClass(isActive)} inline-flex items-center gap-0.5`}
+              >
+                {item.label}
+                <span aria-hidden className="text-[10px]">
+                  ▾
+                </span>
+              </button>
+
+              {settingsOpen &&
+                menuPos &&
+                createPortal(
+                  <div
+                    ref={menuRef}
+                    role="menu"
+                    aria-label="选择AI配置模块"
+                    className="ac-pop-in fixed z-50 rounded-card border border-line bg-surface/85 p-1 shadow-pop backdrop-blur"
+                    style={{
+                      top: menuPos.top,
+                      left: menuPos.left,
+                      width: menuPos.width,
+                      transformOrigin: "top left",
+                    }}
+                  >
+                    <Suspense fallback={null}>
+                      <SettingsMenuLinks
+                        isSettingsPage={pathname === "/settings"}
+                        onClose={() => setOpenMenu(null)}
+                      />
+                    </Suspense>
                   </div>,
                   document.body,
                 )}

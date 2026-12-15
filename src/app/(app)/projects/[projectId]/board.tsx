@@ -18,8 +18,9 @@ import { deriveColumns, type BoardColumn, type ColumnPatch } from "@/lib/board-c
 import type { GroupBy } from "@/lib/board-filters";
 import type { TaskPriority } from "@/lib/task-constants";
 import type { ProposalView } from "@/lib/proposals/types";
-import { moveTaskAction } from "./actions";
+import { moveTaskAction, toggleProjectTaskPinAction } from "./actions";
 import { TaskCard } from "./task-card";
+import { sortPinnedTasks } from "@/lib/workbench-order";
 import { ACTIVITY_NEW_EVENT } from "@/components/activity-feed";
 import { CompletionRequestModal } from "@/components/completion-request-modal";
 import { columnKeyAt } from "@/lib/board-hit-test";
@@ -49,6 +50,8 @@ export type BoardTask = {
   labels: { id: string; name: string; color: string }[];
   /** 完成是否需要审批：false 时学生拖到「已完成」直接完成，不弹完成申请 */
   requireApproval: boolean;
+  /** 项目页团队置顶时刻（ISO 字符串；所有人可见，与工作台个人置顶完全独立） */
+  pinnedAt?: string | null;
   /** 有未决完成申请：卡片归入「待审批」列（状态仍是 todo/doing） */
   pendingApproval?: { requestId: string; canDecide: boolean };
   /** 直接子任务的进度；无子任务时缺省 */
@@ -65,8 +68,10 @@ function Column({
   collapsingProposalIds,
   projectId,
   canWrite,
+  canPin,
   stretch,
   highlight,
+  onTogglePin,
   onInspectProposal,
   onCommitProposal,
   onRejectProposal,
@@ -80,16 +85,20 @@ function Column({
   collapsingProposalIds: Set<string>;
   projectId: string;
   canWrite: boolean;
+  canPin: boolean;
   /** 状态分组四列在宽屏均分整行；其他分组保持固定宽度横向滚动 */
   stretch?: boolean;
   /** 指针命中兜底：dnd-kit 的 over 在缩放/浮层下可能为空 */
   highlight?: boolean;
+  onTogglePin: (task: BoardTask) => void;
   onInspectProposal: (proposal: ProposalView) => void;
   onCommitProposal: (proposalId: string) => void;
   onRejectProposal: (proposalId: string) => void;
   onHoverProposal: (taskIds: string[]) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.key });
+  // 列内排序：已置顶的真实任务卡片始终最前（按 pinnedAt 倒序），其余保持原有顺序；幽灵卡不参与置顶
+  const orderedTasks = sortPinnedTasks(tasks);
 
   return (
     <div
@@ -120,11 +129,17 @@ function Column({
           onHoverChange={onHoverProposal}
         />
       ))}
-      {tasks.map((t) => {
+      {orderedTasks.map((t) => {
         const isAffected = affectedTaskIds.has(t.id);
         return (
           <div key={t.id} className={isAffected ? "ghost-affected-highlight" : undefined}>
-            <TaskCard task={t} projectId={projectId} canWrite={canWrite} />
+            <TaskCard
+              task={t}
+              projectId={projectId}
+              canWrite={canWrite}
+              canPin={canPin}
+              onTogglePin={canPin ? () => onTogglePin(t) : undefined}
+            />
           </div>
         );
       })}
@@ -137,6 +152,7 @@ export function Board({
   tasks,
   groupBy,
   canWrite,
+  canPin = false,
   viewerRole,
   members,
   milestones,
@@ -145,6 +161,8 @@ export function Board({
   tasks: BoardTask[];
   groupBy: GroupBy;
   canWrite: boolean;
+  /** 当前用户是否拥有「项目看板置顶」权限（团队管理员或被勾选） */
+  canPin?: boolean;
   /** 看板访问者在团队里的角色：学生拖到「已完成」要走完成申请弹窗 */
   viewerRole: "admin" | "teacher" | "student";
   members: Option[];
@@ -153,20 +171,46 @@ export function Board({
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
-  const [optimisticTasks, moveOptimistic] = useOptimistic(
+  const [optimisticTasks, updateOptimistic] = useOptimistic(
     tasks,
-    (current, move: { taskId: string; patch: ColumnPatch; clearPending?: boolean }) =>
-      current.map((t) =>
-        t.id === move.taskId
+    (
+      current,
+      action:
+        | { type: "move"; taskId: string; patch: ColumnPatch; clearPending?: boolean }
+        | { type: "pin"; taskId: string; pinnedAt: string | null },
+    ) => {
+      if (action.type === "pin") {
+        return current.map((t) =>
+          t.id === action.taskId ? { ...t, pinnedAt: action.pinnedAt } : t,
+        );
+      }
+      return current.map((t) =>
+        t.id === action.taskId
           ? {
               ...t,
-              ...move.patch,
+              ...action.patch,
               // 待审批卡片拖回待办/进行中 = 撤回申请：同步摘掉派生字段，卡片立即回列
-              ...(move.clearPending ? { pendingApproval: undefined } : {}),
+              ...(action.clearPending ? { pendingApproval: undefined } : {}),
             }
           : t,
-      ),
+      );
+    },
   );
+
+  function handleTogglePin(task: BoardTask) {
+    if (!canPin) return;
+    const nextPinnedAt = task.pinnedAt ? null : new Date().toISOString();
+    startTransition(async () => {
+      setError(null);
+      updateOptimistic({ type: "pin", taskId: task.id, pinnedAt: nextPinnedAt });
+      const res = await toggleProjectTaskPinAction({ taskId: task.id, projectId });
+      if ("error" in res) {
+        setError(res.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
   const [activeTask, setActiveTask] = useState<BoardTask | null>(null);
   // 浮层宽度取被拖卡片的实际宽度：状态分组下四列均分，卡片不再是固定 288px
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -321,7 +365,7 @@ export function Board({
 
     startTransition(async () => {
       setError(null);
-      moveOptimistic({ taskId, patch: column.patch, clearPending });
+      updateOptimistic({ type: "move", taskId, patch: column.patch, clearPending });
       const res = await moveTaskAction({ taskId, projectId, patch: column.patch });
       if (res?.error) {
         setError(res.error);
@@ -413,8 +457,10 @@ export function Board({
             collapsingProposalIds={collapsingProposalIds}
             projectId={projectId}
             canWrite={canWrite}
+            canPin={canPin}
             stretch={groupBy === "status"}
             highlight={overKey === col.key}
+            onTogglePin={handleTogglePin}
             onInspectProposal={setInspectingProposal}
             onCommitProposal={(id) => void handleProposalDecide(id, "commit")}
             onRejectProposal={(id) => void handleProposalDecide(id, "reject")}

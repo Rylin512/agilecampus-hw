@@ -146,6 +146,7 @@ export default async function ProjectPage({
   const pendingAcceptance = acceptancePending.has(projectId);
   const canAccept = myPerms?.project ?? false;
   const canApproveTaskDone = myPerms?.taskDone ?? false;
+  const canPinTask = myPerms?.pinTask ?? false;
   // 概览进度：项目内全部任务（含子任务）的完成数
   const taskDone = projectTasks.filter((t) => t.status === "done").length;
   // 饼图与看板同口径：待审批优先于底层状态；统计项目全部任务（含子任务）
@@ -227,6 +228,7 @@ export default async function ProjectPage({
               milestoneId: t.milestoneId,
               labels: t.labels,
               requireApproval: t.requireApproval,
+              pinnedAt: t.pinnedAt ? t.pinnedAt.toISOString() : null,
               subTotal: p?.total,
               subDone: p?.done,
               pendingApproval: pending
@@ -240,6 +242,7 @@ export default async function ProjectPage({
             };
           })}
           canWrite={canWrite}
+          canPin={canPinTask}
           viewerRole={role}
           members={members}
           milestones={projectMilestones.map((m) => ({ id: m.id, name: m.title }))}

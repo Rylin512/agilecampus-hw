@@ -9,6 +9,7 @@ import {
 } from "@/components/file-preview";
 import { deleteVersionAction } from "@/app/(app)/library/actions";
 import { formatShortDateTime } from "@/lib/time";
+import { ProjectSkillDistillModal } from "./project-skill-distill-modal";
 
 type DetailResponse = {
   item: {
@@ -37,6 +38,13 @@ type DetailResponse = {
     note: string | null;
     createdAt: string;
   }[];
+  links?: {
+    id: string;
+    sourceType: string;
+    sourceId: string;
+    mode: string;
+    origin: string;
+  }[];
   contentUrl: string;
 };
 
@@ -54,6 +62,7 @@ export function LibraryPreviewDialog({
   const [activeVersion, setActiveVersion] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [distillOpen, setDistillOpen] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/library/items/${itemId}`);
@@ -144,6 +153,8 @@ export function LibraryPreviewDialog({
 
   const version = detail.versions.find((v) => v.version === activeVersion) ?? detail.versions[0];
   const isCurrent = activeVersion === detail.item.currentVersion;
+  const skillProjectId =
+    detail.links?.find((l) => l.sourceType === "project_skill")?.sourceId ?? null;
   const versions: PreviewVersionOption[] = detail.versions.map((v) => ({
     version: v.version,
     filename: v.filename,
@@ -166,30 +177,67 @@ export function LibraryPreviewDialog({
   }));
 
   return (
-    <FilePreviewModal
-      file={{
-        url: `${detail.contentUrl}?version=${activeVersion}`,
-        filename: version?.filename ?? detail.item.filename,
-        mimeType: version?.mimeType ?? detail.item.mimeType,
-        size: version?.size ?? detail.item.size,
-      }}
-      onClose={onClose}
-      edit={
-        isCurrent && detail.permissions.canEdit
-          ? { sourceType: "library_item", sourceId: itemId }
-          : null
-      }
-      versionSidebar={{
-        versions,
-        activeVersion,
-        currentVersion: detail.item.currentVersion,
-        canRestore: detail.permissions.canEdit,
-        busy,
-        operations,
-        onSelectVersion: setActiveVersion,
-        onRestore: (v) => void restore(v),
-        onDeleteVersion: (v) => void removeVersion(v),
-      }}
-    />
+    <>
+      <FilePreviewModal
+        file={{
+          url: `${detail.contentUrl}?version=${activeVersion}`,
+          filename: version?.filename ?? detail.item.filename,
+          mimeType: version?.mimeType ?? detail.item.mimeType,
+          size: version?.size ?? detail.item.size,
+        }}
+        onClose={onClose}
+        headerAction={
+          skillProjectId && isCurrent && detail.permissions.canEdit ? (
+            <button
+              type="button"
+              onClick={() => setDistillOpen(true)}
+              className="ac-btn-ghost inline-flex shrink-0 items-center gap-1 px-2 py-1 text-xs font-medium text-primary"
+              title="聚合项目沉淀与已完成任务摘要，生成新旧 Diff 对比精简"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                className="h-3.5 w-3.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M8 2.2v2.4M8 11.4v2.4M2.2 8h2.4M11.4 8h2.4M4.1 4.1l1.7 1.7M10.2 10.2l1.7 1.7M11.9 4.1l-1.7 1.7M5.8 10.2l-1.7 1.7" />
+              </svg>
+              AI 归纳精简
+            </button>
+          ) : null
+        }
+        edit={
+          isCurrent && detail.permissions.canEdit
+            ? { sourceType: "library_item", sourceId: itemId }
+            : null
+        }
+        versionSidebar={{
+          versions,
+          activeVersion,
+          currentVersion: detail.item.currentVersion,
+          canRestore: detail.permissions.canEdit,
+          busy,
+          operations,
+          onSelectVersion: setActiveVersion,
+          onRestore: (v) => void restore(v),
+          onDeleteVersion: (v) => void removeVersion(v),
+        }}
+      />
+      {distillOpen && skillProjectId && (
+        <ProjectSkillDistillModal
+          projectId={skillProjectId}
+          autoStartDistill
+          onClose={() => setDistillOpen(false)}
+          onSaved={(newVer) => {
+            setActiveVersion(newVer);
+            void load();
+          }}
+        />
+      )}
+    </>
   );
 }

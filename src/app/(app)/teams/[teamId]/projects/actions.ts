@@ -4,6 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { createProject } from "@/lib/project";
+import { ensureProjectSkillFile } from "@/lib/library/project-skill";
 import { AppError, ForbiddenError } from "@/lib/errors";
 
 const schema = z.object({
@@ -33,12 +34,13 @@ export async function createProjectAction(
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   try {
-    await createProject(session.user.id, parsed.data.teamId, {
+    const project = await createProject(session.user.id, parsed.data.teamId, {
       name: parsed.data.name,
       description: parsed.data.description,
       startDate: parsed.data.startDate,
       endDate: parsed.data.endDate,
     });
+    await ensureProjectSkillFile(project.id, session.user.id).catch(() => {});
   } catch (e) {
     if (e instanceof ForbiddenError) return { error: "仅团队管理员可创建项目" };
     if (e instanceof AppError) return { error: e.message };

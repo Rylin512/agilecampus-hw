@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
-import { createTask, updateTask, setTaskSuccessors } from "@/lib/task";
+import { createTask, updateTask, setTaskSuccessors, toggleProjectTaskPin } from "@/lib/task";
 import { setTaskProperties } from "@/lib/properties";
 import {
   addTaskPlanSegment,
@@ -154,6 +154,46 @@ export async function moveTaskAction(input: {
   }
   revalidatePath(`/projects/${parsed.data.projectId}`);
   return null;
+}
+
+// —— 项目页团队置顶（所有人可见，仅团队管理员或已勾选「项目看板置顶」权限者可操作）——
+
+export type ToggleProjectPinResult =
+  | { ok: true; pinned: boolean; pinnedAt: string | null }
+  | { error: string; status?: number };
+
+const toggleProjectPinSchema = z.object({
+  taskId: z.uuid(),
+  projectId: z.uuid(),
+});
+
+export async function toggleProjectTaskPinAction(input: {
+  taskId: string;
+  projectId: string;
+}): Promise<ToggleProjectPinResult> {
+  const session = await auth();
+  if (!session?.user) return { error: "请先登录", status: 401 };
+
+  const parsed = toggleProjectPinSchema.safeParse(input);
+  if (!parsed.success) return { error: "参数无效", status: 400 };
+
+  try {
+    const res = await toggleProjectTaskPin(
+      session.user.id,
+      parsed.data.taskId,
+      parsed.data.projectId,
+    );
+    revalidatePath(`/projects/${parsed.data.projectId}`);
+    return {
+      ok: true,
+      pinned: res.pinned,
+      pinnedAt: res.pinnedAt ? res.pinnedAt.toISOString() : null,
+    };
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { error: e.message, status: 403 };
+    if (e instanceof AppError) return { error: e.message };
+    throw e;
+  }
 }
 
 // 个人任务计划段：日历里给自己排「打算什么时候做这任务」，可多段（区间或单天）。

@@ -83,6 +83,7 @@ export const MCP_CLIENTS: Array<{ key: McpClientKey; label: string; note: string
 export const TOKEN_PLACEHOLDER = "<令牌明文>";
 
 const MCP_ENDPOINT_PATH = "/api/mcp";
+const EXTERNAL_WEBHOOK_PATH = "/api/webhooks/external-agents";
 
 function prettyJson(value: unknown) {
   return JSON.stringify(value, null, 2);
@@ -187,12 +188,14 @@ export function McpConfigTabs({ endpoint, token }: { endpoint: string; token: st
 export function McpHub({ baseUrl, tools, labels, projects, tasks }: Props) {
   const origin = useSiteOrigin(baseUrl);
   const endpoint = `${origin}${MCP_ENDPOINT_PATH}`;
+  const webhookEndpoint = `${origin}${EXTERNAL_WEBHOOK_PATH}`;
 
   return (
     <div className="space-y-6">
       <ConnectionCard endpoint={endpoint} />
       <ToolCatalog tools={tools} labels={labels} />
       <SandboxPanel projects={projects} tasks={tasks} />
+      <ExternalWebhookCard endpoint={webhookEndpoint} />
     </div>
   );
 }
@@ -799,5 +802,233 @@ function ProposalCard({ proposal }: { proposal: ProposalView }) {
         去项目看板拍板
       </a>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ 外部自治 Bot 双向 Webhook
+
+type WebhookSnippetTab = "curl" | "payload";
+
+const EXTERNAL_BOT_VENDORS: Array<{ id: string; label: string }> = [
+  { id: "grok_bot", label: "Grok Bot" },
+  { id: "openai_dots", label: "OpenAI Dots" },
+  { id: "meta_muse", label: "Meta Muse" },
+];
+
+function webhookPayloadSample() {
+  return prettyJson({
+    action: "propose",
+    provider: "grok_bot",
+    projectId: "<项目 UUID>",
+    title: "补充核心接口压测与降级预案",
+    reasoning: "外部自治 Bot 巡检发现关键链路缺少压测基线，建议新增待审任务。",
+    operations: [
+      {
+        kind: "create_task",
+        title: "编写核心链路压测脚本并记录基线",
+        priority: "high",
+        dueDate: "2026-12-20",
+      },
+    ],
+  });
+}
+
+function webhookCurlSample(endpoint: string) {
+  const compactPayload = JSON.stringify({
+    action: "propose",
+    provider: "grok_bot",
+    projectId: "<PROJECT_UUID>",
+    title: "补充核心接口压测与降级预案",
+    reasoning: "外部自治 Bot 巡检建议新增待审任务。",
+    operations: [
+      {
+        kind: "create_task",
+        title: "编写核心链路压测脚本并记录基线",
+        priority: "high",
+        dueDate: "2026-12-20",
+      },
+    ],
+  });
+  return [
+    `curl -sS -X POST "${endpoint}" \\`,
+    `  -H "Authorization: Bearer ${TOKEN_PLACEHOLDER}" \\`,
+    `  -H "Content-Type: application/json" \\`,
+    `  -d '${compactPayload}'`,
+  ].join("\n");
+}
+
+function ExternalWebhookCard({ endpoint }: { endpoint: string }) {
+  const [snippetTab, setSnippetTab] = useState<WebhookSnippetTab>("curl");
+  const curlText = useMemo(() => webhookCurlSample(endpoint), [endpoint]);
+  const payloadText = useMemo(() => webhookPayloadSample(), []);
+
+  return (
+    <section className="ac-card p-5">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-start justify-between gap-3 select-none [&::-webkit-details-marker]:hidden">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4 shrink-0 text-primary"
+              >
+                <path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2" />
+                <path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06" />
+                <path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8" />
+              </svg>
+              <h3 className="font-display text-base font-semibold text-ink">
+                外部自治 Bot 双向 Webhook
+              </h3>
+              <span className="ac-badge bg-primary-soft text-primary">只读协议</span>
+            </div>
+            <p className="text-sm text-ink-soft">
+              兼容外部全天候自治智能体入站提交提案（经 6 维防幻觉护栏入幽灵看板）与审批回调，并支持出站推送提案生命周期事件。
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {EXTERNAL_BOT_VENDORS.map((vendor) => (
+                <span
+                  key={vendor.id}
+                  className="ac-badge inline-flex items-center gap-1.5 bg-sunken text-ink-soft"
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                    className="h-3 w-3 shrink-0 text-primary"
+                  >
+                    <circle cx="8" cy="8" r="5.5" />
+                    <circle cx="8" cy="8" r="1.5" />
+                  </svg>
+                  {vendor.label}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <span className="inline-flex shrink-0 items-center gap-1 pt-0.5 text-xs font-medium text-ink-faint transition-colors group-hover:text-ink">
+            <span className="group-open:hidden">展开接入说明</span>
+            <span className="hidden group-open:inline">收起</span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4 transition-transform duration-200 group-open:rotate-180"
+            >
+              <path d="m6 8 4 4 4-4" />
+            </svg>
+          </span>
+        </summary>
+
+        <div className="mt-4 space-y-4 border-t border-line pt-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-soft">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5 text-primary"
+              >
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+              <span>入站 Endpoint（GET 查看自描述协议 · POST 提交提案 / 审批回调）</span>
+            </div>
+            <div className="flex items-stretch gap-2">
+              <code className="min-w-0 flex-1 overflow-x-auto rounded-field bg-sunken px-3 py-2 font-mono text-sm text-ink">
+                {endpoint}
+              </code>
+              <CopyButton text={endpoint} />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div role="tablist" aria-label="Webhook 调用示例" className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={snippetTab === "curl"}
+                onClick={() => setSnippetTab("curl")}
+                className={`ac-badge cursor-pointer ${
+                  snippetTab === "curl"
+                    ? "bg-primary-soft text-primary"
+                    : "bg-sunken text-ink-soft"
+                }`}
+              >
+                cURL 示例
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={snippetTab === "payload"}
+                onClick={() => setSnippetTab("payload")}
+                className={`ac-badge cursor-pointer ${
+                  snippetTab === "payload"
+                    ? "bg-primary-soft text-primary"
+                    : "bg-sunken text-ink-soft"
+                }`}
+              >
+                JSON Payload
+              </button>
+            </div>
+            <CodeBlock
+              text={snippetTab === "curl" ? curlText : payloadText}
+              label={snippetTab === "curl" ? "复制 cURL" : "复制 JSON"}
+            />
+          </div>
+
+          <div className="space-y-2 rounded-field bg-sunken p-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5 text-primary"
+              >
+                <path d="M5 12h14" />
+                <path d="m12 5 7 7-7 7" />
+              </svg>
+              <span>出站事件推送（环境变量）</span>
+            </div>
+            <dl className="grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
+              <dt className="font-mono text-ink">EXTERNAL_AGENT_WEBHOOK_URL</dt>
+              <dd className="text-ink-soft">
+                可选。配置后，在提案创建（<code className="font-mono">proposal.created</code>）与决策完成（
+                <code className="font-mono">proposal.decided</code>）时异步推送事件（3 秒超时，异常静默不阻断主流程）。
+              </dd>
+              <dt className="font-mono text-ink">EXTERNAL_AGENT_WEBHOOK_SECRET</dt>
+              <dd className="text-ink-soft">
+                可选。配置后出站请求自动附带 HMAC-SHA256 签名头{" "}
+                <code className="font-mono">X-AgileCampus-Signature</code>，入站携带该请求头时同步验签。
+              </dd>
+            </dl>
+            <p className="text-xs text-ink-faint">
+              出站标准头：<code className="font-mono">X-AgileCampus-Event</code>、
+              <code className="font-mono">X-AgileCampus-Timestamp</code>、
+              <code className="font-mono">X-AgileCampus-Signature</code>。
+            </p>
+          </div>
+        </div>
+      </details>
+    </section>
   );
 }

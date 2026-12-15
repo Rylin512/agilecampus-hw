@@ -27,8 +27,10 @@ import {
 } from "@dnd-kit/core";
 import type { ColumnPatch } from "@/lib/board-columns";
 import { moveTaskAction } from "@/app/(app)/projects/[projectId]/actions";
+import { togglePersonalTaskPinAction } from "./actions";
 import { ACTIVITY_NEW_EVENT } from "@/components/activity-feed";
 import { SubtaskProgress } from "@/components/subtask-progress";
+import { TaskPinButton, TaskPinReadonlyBadge } from "@/components/task-pin-button";
 import { dashboardHref } from "@/lib/workbench-filters";
 import { CompletionRequestModal } from "@/components/completion-request-modal";
 import { WorkbenchApprovalModal } from "./approval-status-modal";
@@ -55,6 +57,8 @@ export type WorkbenchTask = {
   role: "admin" | "teacher" | "student";
   /** 完成是否需要审批（建任务时可选）：false 时学生拖到「已完成」即直接完成 */
   requireApproval: boolean;
+  /** 工作台个人置顶时刻（ISO 字符串；仅本人可见，与项目页置顶完全独立） */
+  personalPinnedAt?: string | null;
   subTotal?: number;
   subDone?: number;
   /**
@@ -124,15 +128,18 @@ function WorkbenchCardBody({
   today,
   onTitleClick,
   onOpenApproval,
+  onTogglePin,
 }: {
   task: WorkbenchTask;
   today: string;
   onTitleClick?: (e: ReactMouseEvent<HTMLAnchorElement>) => void;
   onOpenApproval?: () => void;
+  onTogglePin?: () => void;
 }) {
   const canWrite = WRITE_ROLES.includes(task.role);
   const overdue = isOverdueTask(task, today);
   const dueToday = !overdue && task.dueDate === today;
+  const isPinned = Boolean(task.personalPinnedAt);
 
   return (
     <>
@@ -146,13 +153,20 @@ function WorkbenchCardBody({
         >
           {task.title}
         </Link>
-        <span
-          className={`ac-badge shrink-0 ${
-            PRIORITY_BADGE[task.priority] ?? "bg-low-soft text-low"
-          }`}
-        >
-          {PRIORITY_TEXT[task.priority] ?? task.priority}
-        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          {onTogglePin ? (
+            <TaskPinButton pinned={isPinned} scope="personal" onToggle={onTogglePin} />
+          ) : isPinned ? (
+            <TaskPinReadonlyBadge title="个人已置顶" />
+          ) : null}
+          <span
+            className={`ac-badge shrink-0 ${
+              PRIORITY_BADGE[task.priority] ?? "bg-low-soft text-low"
+            }`}
+          >
+            {PRIORITY_TEXT[task.priority] ?? task.priority}
+          </span>
+        </div>
       </div>
       <p className="dw-meta mt-1.5 flex flex-wrap items-center gap-1.5">
         <span className="ac-badge bg-primary-soft text-primary">{task.projectName}</span>
@@ -177,11 +191,13 @@ function WorkbenchCard({
   today,
   locked,
   onOpenApproval,
+  onTogglePin,
 }: {
   task: WorkbenchTask;
   today: string;
   locked: boolean;
   onOpenApproval?: () => void;
+  onTogglePin: () => void;
 }) {
   const router = useRouter();
   const canWrite = WRITE_ROLES.includes(task.role);
@@ -233,7 +249,7 @@ function WorkbenchCard({
         e.currentTarget.style.setProperty("--rx", "0deg");
         e.currentTarget.style.setProperty("--ry", "0deg");
       }}
-      className={`ac-card workbench-card proj-card relative p-3 text-sm transition ${
+      className={`group ac-card workbench-card proj-card relative p-3 text-sm transition ${
         overdue ? "is-overdue" : ""
       } ${isDragging ? "dragging" : ""}`}
     >
@@ -247,6 +263,7 @@ function WorkbenchCard({
           }
         }}
         onOpenApproval={onOpenApproval}
+        onTogglePin={onTogglePin}
       />
     </div>
   );
@@ -259,6 +276,7 @@ function Column({
   locked,
   highlight,
   onOpenApproval,
+  onTogglePin,
 }: {
   column: (typeof COLUMNS)[number];
   tasks: WorkbenchTask[];
@@ -266,9 +284,10 @@ function Column({
   locked: boolean;
   highlight: boolean;
   onOpenApproval: (task: WorkbenchTask) => void;
+  onTogglePin: (task: WorkbenchTask) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.key, disabled: locked });
-  // 逾期卡片置顶、逾期最久的在前；非逾期保持服务端顺序
+  // 个人置顶最前（按 personalPinnedAt 倒序），其余逾期优先、保持服务端顺序
   const ordered = sortBoardTasks(tasks, today);
 
   return (
@@ -291,6 +310,7 @@ function Column({
           today={today}
           locked={locked}
           onOpenApproval={t.approvalStatus ? () => onOpenApproval(t) : undefined}
+          onTogglePin={() => onTogglePin(t)}
         />
       ))}
     </div>
@@ -356,23 +376,45 @@ export function WorkbenchBoard({
       setOverKey(null);
     };
   }, [activeTask]);
-  const [optimisticTasks, moveOptimistic] = useOptimistic(
+  const [optimisticTasks, updateOptimistic] = useOptimistic(
     tasks,
     (
       current,
-      move: { taskId: string; patch: ColumnPatch; clearApproval?: boolean },
-    ) =>
-      current.map((t) =>
-        t.id === move.taskId
+      action:
+        | { type: "move"; taskId: string; patch: ColumnPatch; clearApproval?: boolean }
+        | { type: "pin"; taskId: string; personalPinnedAt: string | null },
+    ) => {
+      if (action.type === "pin") {
+        return current.map((t) =>
+          t.id === action.taskId ? { ...t, personalPinnedAt: action.personalPinnedAt } : t,
+        );
+      }
+      return current.map((t) =>
+        t.id === action.taskId
           ? {
               ...t,
-              ...move.patch,
+              ...action.patch,
               // 待审批卡拖回待办/进行中 = 撤回申请：同步摘掉申请状态，卡片立即回列
-              ...(move.clearApproval ? { approvalStatus: undefined } : {}),
+              ...(action.clearApproval ? { approvalStatus: undefined } : {}),
             }
           : t,
-      ),
+      );
+    },
   );
+
+  function handleTogglePin(task: WorkbenchTask) {
+    const nextPinnedAt = task.personalPinnedAt ? null : new Date().toISOString();
+    startTransition(async () => {
+      setError(null);
+      updateOptimistic({ type: "pin", taskId: task.id, personalPinnedAt: nextPinnedAt });
+      const res = await togglePersonalTaskPinAction({ taskId: task.id });
+      if ("error" in res) {
+        setError(res.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
   // 与项目看板同一口径：鼠标按下移 4px 即拖；触屏长按 250ms 才拖，否则交给页面滚动
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
@@ -428,7 +470,7 @@ export function WorkbenchBoard({
 
     startTransition(async () => {
       setError(null);
-      moveOptimistic({ taskId, patch: column.patch, clearApproval });
+      updateOptimistic({ type: "move", taskId, patch: column.patch, clearApproval });
       // 复用项目看板的 action：权限校验在 updateTask 内逐任务判角色（teacher 拒），
       // 完成后刷新当前 /dashboard 路由，顺带失效项目页缓存
       const res = await moveTaskAction({
@@ -532,6 +574,7 @@ export function WorkbenchBoard({
                 locked={locked}
                 highlight={overKey === col.key}
                 onOpenApproval={setApprovalTask}
+                onTogglePin={handleTogglePin}
               />
             ))}
           </div>

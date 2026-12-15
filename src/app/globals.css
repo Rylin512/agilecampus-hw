@@ -157,20 +157,6 @@ h1.font-display {
   color: var(--color-ink-heading);
 }
 
-/* —— 品牌 —— */
-.ac-brand-mark {
-  background-image: linear-gradient(135deg, #818cf8 0%, #6366f1 52%, #ec4899 100%);
-  box-shadow:
-    0 8px 20px -8px rgba(99, 102, 241, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
-}
-.ac-brand-word {
-  background-image: linear-gradient(92deg, #6366f1 0%, #8b5cf6 48%, #ec4899 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
 /* —— 弹窗 / 面板入场 —— */
 :root {
   --ease-glass: cubic-bezier(0.16, 1, 0.3, 1);
@@ -296,6 +282,47 @@ h1.font-display {
     position: absolute;
     inset: 0;
     border-radius: var(--radius-card);
+  }
+
+  /* 看板任务置顶按钮与只读标：浅色 Soft UI 靛蓝高亮，未置顶微弱/悬停显现 */
+  .task-pin-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    color: var(--color-ink-faint);
+    opacity: 0.34;
+    transition:
+      opacity 0.2s ease,
+      color 0.2s ease,
+      background-color 0.2s ease,
+      transform 0.2s ease;
+  }
+  .group:hover .task-pin-btn,
+  .task-pin-btn:focus-visible {
+    opacity: 0.85;
+  }
+  .task-pin-btn:hover {
+    opacity: 1;
+    color: var(--color-primary);
+    background-color: var(--color-primary-soft);
+  }
+  .task-pin-btn.is-pinned {
+    opacity: 1;
+    color: var(--color-primary);
+    background-color: var(--color-primary-soft);
+  }
+  .task-pin-readonly {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.375rem;
+    height: 1.375rem;
+    border-radius: 999px;
+    color: var(--color-primary);
+    opacity: 0.72;
   }
 
   /* 表单控件：雾灰底、无描边、16px 圆角 */
@@ -849,24 +876,7 @@ html[data-ui="glass"] .glass-progress-fill {
   transition: width var(--duration-glass) var(--ease-glass);
 }
 
-/* 全局壳子：品牌徽标 / 按钮 / 身份标签 / 弹层在暗夜玻璃下的初步适配 */
-html[data-ui="glass"] .ac-brand-mark {
-  background-color: rgb(255 255 255 / 0.12);
-  background-image: none;
-  border: 1px solid rgb(255 255 255 / 0.20);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
-  color: var(--color-champagne);
-  font-family: var(--font-ui-display);
-}
-html[data-ui="glass"] .ac-brand-word {
-  background-image: none;
-  -webkit-background-clip: border-box;
-  background-clip: border-box;
-  -webkit-text-fill-color: rgba(255, 255, 255, 0.95);
-  color: rgba(255, 255, 255, 0.95);
-  font-family: var(--font-ui-display);
-  letter-spacing: -0.01em;
-}
+/* 全局壳子：按钮 / 身份标签 / 弹层在暗夜玻璃下的适配（品牌 Logo 见 components/brand-logo.css） */
 html[data-ui="glass"] .font-nocturne {
   font-family: var(--font-ui-display);
   font-optical-sizing: auto;
@@ -1007,4 +1017,21 @@ html[data-ui="glass"] table tbody tr {
 }
 html[data-ui="glass"] table tbody tr:hover {
   background-color: rgba(255, 255, 255, 0.04);
+}
+
+/* 暗夜玻璃模式：置顶图标高亮使用香槟金 */
+html[data-ui="glass"] .task-pin-btn {
+  color: var(--color-ink-faint);
+}
+html[data-ui="glass"] .task-pin-btn:hover {
+  color: var(--color-champagne);
+  background-color: rgba(228, 184, 99, 0.14);
+}
+html[data-ui="glass"] .task-pin-btn.is-pinned {
+  color: var(--color-champagne);
+  background-color: rgba(228, 184, 99, 0.16);
+}
+html[data-ui="glass"] .task-pin-readonly {
+  color: var(--color-champagne);
+  opacity: 0.78;
 }

@@ -1,0 +1,187 @@
+/* ============================================================================
+   项目 Skill 预览与 AI 归纳精简弹窗样式
+   严格作用域化 .skill-distill-*，兼容浅色 Soft UI 与暗夜玻璃 html[data-ui="glass"]
+   - 暗夜玻璃铁律：主强调色使用香槟金 var(--color-champagne)，无亮绿/冰蓝
+   ============================================================================ */
+
+.skill-distill-backdrop {
+  background-color: rgba(15, 23, 42, 0.56);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+html[data-ui="glass"] .skill-distill-backdrop {
+  background-color: rgba(3, 7, 18, 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.skill-distill-modal {
+  background-color: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-line, rgba(15, 23, 42, 0.1));
+  box-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.28);
+  color: var(--color-ink);
+}
+
+html[data-ui="glass"] .skill-distill-modal {
+  background-color: rgba(15, 20, 32, 0.88);
+  -webkit-backdrop-filter: blur(var(--blur-glass-soft, 24px)) saturate(150%);
+  backdrop-filter: blur(var(--blur-glass-soft, 24px)) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 28px 72px rgb(3 7 18 / 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: var(--color-glass-text, #ffffff);
+}
+
+.skill-distill-panel {
+  background-color: var(--color-sunken, #f8fafc);
+  border: 1px solid var(--color-line, rgba(15, 23, 42, 0.08));
+}
+
+html[data-ui="glass"] .skill-distill-panel {
+  background-color: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.skill-distill-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 0.5rem;
+  padding: 0.4375rem 0.875rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  background-color: var(--color-primary, #4f46e5);
+  color: #ffffff;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.skill-distill-btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.skill-distill-btn-primary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+html[data-ui="glass"] .skill-distill-btn-primary {
+  background-color: var(--color-champagne, #e4b863);
+  color: #14110b;
+}
+
+.skill-distill-btn-soft {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border: 1px solid var(--color-line, rgba(15, 23, 42, 0.12));
+  background-color: transparent;
+  color: var(--color-ink);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.skill-distill-btn-soft:hover:not(:disabled) {
+  background-color: var(--color-sunken, rgba(15, 23, 42, 0.04));
+}
+
+html[data-ui="glass"] .skill-distill-btn-soft {
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--color-glass-text, #ffffff);
+}
+
+html[data-ui="glass"] .skill-distill-btn-soft:hover:not(:disabled) {
+  border-color: rgba(228, 184, 99, 0.45);
+  background-color: rgba(228, 184, 99, 0.1);
+}
+
+.skill-distill-accent-badge {
+  background-color: rgba(79, 70, 229, 0.1);
+  color: var(--color-primary, #4f46e5);
+}
+
+html[data-ui="glass"] .skill-distill-accent-badge {
+  background-color: rgba(228, 184, 99, 0.16);
+  color: var(--color-champagne, #e4b863);
+}
+
+.skill-distill-warn {
+  background-color: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  color: #92400e;
+}
+
+html[data-ui="glass"] .skill-distill-warn {
+  background-color: rgba(228, 184, 99, 0.12);
+  border: 1px solid rgba(228, 184, 99, 0.32);
+  color: var(--color-champagne, #e4b863);
+}
+
+.skill-distill-error {
+  background-color: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  color: #b91c1c;
+}
+
+html[data-ui="glass"] .skill-distill-error {
+  background-color: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.32);
+  color: #fca5a5;
+}
+
+/* —— 行级 Diff 视图 —— */
+.skill-distill-diff-row {
+  display: grid;
+  grid-template-columns: 2.75rem 2.75rem 1.25rem minmax(0, 1fr);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.skill-distill-diff-row--add {
+  background-color: rgba(16, 185, 129, 0.1);
+}
+
+.skill-distill-diff-row--del {
+  background-color: rgba(239, 68, 68, 0.09);
+}
+
+html[data-ui="glass"] .skill-distill-diff-row--add {
+  background-color: rgba(228, 184, 99, 0.13);
+}
+
+html[data-ui="glass"] .skill-distill-diff-row--del {
+  background-color: rgba(248, 113, 113, 0.13);
+}
+
+.skill-distill-diff-sign--add {
+  color: #047857;
+}
+
+.skill-distill-diff-sign--del {
+  color: #b91c1c;
+}
+
+html[data-ui="glass"] .skill-distill-diff-sign--add {
+  color: var(--color-champagne, #e4b863);
+}
+
+html[data-ui="glass"] .skill-distill-diff-sign--del {
+  color: #fca5a5;
+}
+
+.skill-distill-tab-active {
+  background-color: var(--color-surface, #ffffff);
+  color: var(--color-ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+html[data-ui="glass"] .skill-distill-tab-active {
+  background-color: rgba(228, 184, 99, 0.18);
+  color: var(--color-champagne, #e4b863);
+  box-shadow: none;
+}

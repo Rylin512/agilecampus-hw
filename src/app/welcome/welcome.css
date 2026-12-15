@@ -100,23 +100,8 @@
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   z-index: 3;
-}
-.welcome .brand .dot {
-  width: 32px;
-  height: 32px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1;
-  user-select: none;
-  background: linear-gradient(135deg, #818cf8, #6366f1 55%, #ec4899);
-  box-shadow: 0 10px 22px -10px rgba(99, 102, 241, 0.6);
 }
 .welcome .brand .name {
   font-size: 13px;
@@ -433,12 +418,6 @@ html[data-ui="glass"] .welcome .blob.b3 {
   background: radial-gradient(circle, rgba(51, 81, 122, 0.24), transparent 72%);
 }
 
-html[data-ui="glass"] .welcome .brand .dot {
-  background: var(--color-champagne);
-  color: #060a13;
-  font-family: var(--font-ui-display);
-  box-shadow: 0 0 12px rgba(228, 184, 99, 0.55);
-}
 html[data-ui="glass"] .welcome .brand .name {
   color: rgba(255, 255, 255, 0.88);
   font-family: var(--font-ui-display);

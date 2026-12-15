@@ -18,6 +18,12 @@ import { createTask, updateTask } from "@/lib/task";
 import { applyTaskSuccessorDelta } from "@/lib/task";
 import { endResourceUsage } from "@/lib/resource";
 import { createSkill } from "@/lib/skill";
+import {
+  appendSkillToProjectFile,
+  resolveSkillArchiveTargets,
+  rollbackProjectSkillFile,
+  type SkillFileWriteRecord,
+} from "@/lib/library/project-skill";
 import { AppError, ForbiddenError } from "@/lib/errors";
 import { getModel } from "@/lib/agent/model";
 import {
@@ -27,6 +33,7 @@ import {
 } from "./bridge";
 import { runGuardrail } from "./guardrail";
 import { broadcastProject } from "./events";
+import { emitProposalWebhook } from "./outbound-webhook";
 import { reviewProposalWithPangu } from "./pangu-guardian";
 import type {
   DecideProposalInput,
@@ -50,7 +57,17 @@ async function hydrateRows(
   if (rows.length === 0) return [];
   const userIds = [...new Set(rows.map((r) => r.actorId))];
   const projectIds = [...new Set(rows.map((r) => r.projectId))];
-  const [userRows, projectRows] = await Promise.all([
+  const skillProjectIds = [
+    ...new Set(
+      rows
+        .filter((r) =>
+          Array.isArray(r.operationsJson) &&
+          (r.operationsJson as ProposalOperation[]).some((op) => op.kind === "create_skill_draft"),
+        )
+        .map((r) => r.projectId),
+    ),
+  ];
+  const [userRows, projectRows, archiveTargets] = await Promise.all([
     userIds.length
       ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, userIds))
       : Promise.resolve([]),
@@ -60,15 +77,22 @@ async function hydrateRows(
           .from(projects)
           .where(inArray(projects.id, projectIds))
       : Promise.resolve([]),
+    skillProjectIds.length
+      ? resolveSkillArchiveTargets(skillProjectIds)
+      : Promise.resolve(new Map<string, string>()),
   ]);
   const userMap = new Map(userRows.map((u) => [u.id, u.name]));
   const projectMap = new Map(projectRows.map((p) => [p.id, p.name]));
-  return rows.map((row) =>
-    serializeProposalRow(row, {
+  return rows.map((row) => {
+    const hasSkillDraft =
+      Array.isArray(row.operationsJson) &&
+      (row.operationsJson as ProposalOperation[]).some((op) => op.kind === "create_skill_draft");
+    return serializeProposalRow(row, {
       actorName: userMap.get(row.actorId),
       projectName: projectMap.get(row.projectId),
-    }),
-  );
+      skillArchiveTarget: hasSkillDraft ? (archiveTargets.get(row.projectId) ?? null) : null,
+    });
+  });
 }
 
 async function getProposalView(proposalId: string): Promise<ProposalView | null> {
@@ -205,6 +229,7 @@ export async function submitProposal(input: SubmitProposalInput): Promise<Propos
     .returning();
   const view = (await getProposalView(inserted.id))!;
   broadcastProject(projectId, { type: "proposal.created", proposal: view });
+  emitProposalWebhook("proposal.created", view);
   if (panguAuditStatus === "pending") {
     void reviewProposalWithPangu(inserted.id).catch(() => {});
   }
@@ -287,10 +312,16 @@ async function restoreSnapshot(
 async function applyOperations(
   actorId: string,
   projectId: string,
+  proposalId: string,
   operations: ProposalOperation[],
   createdTaskIds: string[],
   createdSkillIds: string[],
-): Promise<{ createdTaskIds: string[]; createdSkillIds: string[] }> {
+  skillFileWrites: SkillFileWriteRecord[],
+): Promise<{
+  createdTaskIds: string[];
+  createdSkillIds: string[];
+  skillFileWrites: SkillFileWriteRecord[];
+}> {
   await db.transaction(async (tx) => {
     for (const op of operations) {
       switch (op.kind) {
@@ -362,7 +393,8 @@ async function applyOperations(
     }
   });
 
-  for (const op of operations) {
+  for (let opIndex = 0; opIndex < operations.length; opIndex++) {
+    const op = operations[opIndex];
     if (op.kind === "edit_links") {
       await applyTaskSuccessorDelta(
         actorId,
@@ -385,9 +417,19 @@ async function applyOperations(
         { source: "agent", origin: "agilecampus" },
       );
       createdSkillIds.push(skill.id);
+      const written = await appendSkillToProjectFile({
+        projectId,
+        actorId,
+        proposalId,
+        opIndex,
+        name: op.name,
+        description: op.description,
+        instructions: op.instructions,
+      });
+      skillFileWrites.push(written);
     }
   }
-  return { createdTaskIds, createdSkillIds };
+  return { createdTaskIds, createdSkillIds, skillFileWrites };
 }
 
 async function rollbackAppliedOperations(
@@ -397,6 +439,7 @@ async function rollbackAppliedOperations(
   snapshot: ProposalBeforeSnapshot | null,
   createdTaskIds: string[],
   createdSkillIds: string[],
+  skillFileWrites: SkillFileWriteRecord[] = [],
 ) {
   for (const op of operations) {
     if (op.kind === "edit_links") {
@@ -414,6 +457,13 @@ async function rollbackAppliedOperations(
         .where(eq(resourceUsages.id, op.usageId))
         .catch(() => {});
     }
+  }
+  for (const write of [...skillFileWrites].reverse()) {
+    await rollbackProjectSkillFile({
+      actorId,
+      itemId: write.itemId,
+      rollbackToVersion: write.rollbackToVersion,
+    }).catch(() => {});
   }
   await restoreSnapshot(projectId, snapshot, createdTaskIds, createdSkillIds);
 }
@@ -601,6 +651,7 @@ export async function decideProposal(
     if (!updated) throw conflict("提案已被处理，请刷新后重试");
     const view = (await getProposalView(proposalId))!;
     broadcastProject(proposal.projectId, { type: "proposal.decided", proposal: view });
+    emitProposalWebhook("proposal.decided", view);
     return { proposal: view };
   }
 
@@ -624,8 +675,8 @@ export async function decideProposal(
         operations,
         snapshot,
         snapshot?.createdTaskIds ?? [],
-        (snapshot as (ProposalBeforeSnapshot & { createdSkillIds?: string[] }) | null)
-          ?.createdSkillIds ?? [],
+        snapshot?.createdSkillIds ?? [],
+        snapshot?.skillFileWrites ?? [],
       );
     } catch (error) {
       await db
@@ -636,6 +687,7 @@ export async function decideProposal(
     }
     const view = (await getProposalView(proposalId))!;
     broadcastProject(proposal.projectId, { type: "proposal.decided", proposal: view });
+    emitProposalWebhook("proposal.decided", view);
     return { proposal: view };
   }
 
@@ -695,19 +747,23 @@ export async function decideProposal(
 
   const createdTaskIds: string[] = [];
   const createdSkillIds: string[] = [];
+  const skillFileWrites: SkillFileWriteRecord[] = [];
   try {
     await applyOperations(
       actorId,
       proposal.projectId,
+      proposalId,
       operations,
       createdTaskIds,
       createdSkillIds,
+      skillFileWrites,
     );
-    const finalSnapshot = {
+    const finalSnapshot: ProposalBeforeSnapshot = {
       ...snapshot,
       createdTaskIds,
       createdSkillIds,
-    } as ProposalBeforeSnapshot & { createdSkillIds: string[] };
+      skillFileWrites,
+    };
     const [updated] = await db
       .update(aiProposals)
       .set({
@@ -725,6 +781,7 @@ export async function decideProposal(
     if (!updated) throw conflict("提案状态已变化，落库中止");
     const view = (await getProposalView(proposalId))!;
     broadcastProject(proposal.projectId, { type: "proposal.decided", proposal: view });
+    emitProposalWebhook("proposal.decided", view);
     return { proposal: view, committed: 1 };
   } catch (error) {
     await rollbackAppliedOperations(
@@ -734,6 +791,7 @@ export async function decideProposal(
       snapshot,
       createdTaskIds,
       createdSkillIds,
+      skillFileWrites,
     ).catch(() => {});
     await db
       .update(aiProposals)

@@ -148,12 +148,20 @@ export async function matchGroupForProject(
 
 export function serializeProposalRow(
   row: typeof aiProposals.$inferSelect,
-  extras?: { projectName?: string; actorName?: string; decidedByName?: string | null },
+  extras?: {
+    projectName?: string;
+    skillArchiveTarget?: string | null;
+    actorName?: string;
+    decidedByName?: string | null;
+  },
 ): ProposalView {
   return {
     id: row.id,
     projectId: row.projectId,
     ...(extras?.projectName !== undefined ? { projectName: extras.projectName } : {}),
+    ...(extras?.skillArchiveTarget !== undefined
+      ? { skillArchiveTarget: extras.skillArchiveTarget }
+      : {}),
     groupId: row.groupId,
     sourceMessageId: row.sourceMessageId,
     source: row.source as ProposalSource,

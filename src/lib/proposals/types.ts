@@ -183,6 +183,12 @@ export interface ProposalBeforeSnapshot {
     completionNote: string | null;
   }>;
   createdTaskIds?: string[];
+  createdSkillIds?: string[];
+  skillFileWrites?: Array<{
+    itemId: string;
+    rollbackToVersion: number;
+    appendedVersion: number;
+  }>;
 }
 
 /** 服务端返回、SSE 推送与前端渲染统一消费的提案视图对象 */
@@ -190,6 +196,8 @@ export interface ProposalView {
   id: string;
   projectId: string;
   projectName?: string;
+  /** 含 create_skill_draft 时的团队资源库归档目标路径（如「项目 Skill / 团队-项目-SKILL.md」） */
+  skillArchiveTarget?: string | null;
   groupId: string | null;
   sourceMessageId: string | null;
   source: ProposalSource;

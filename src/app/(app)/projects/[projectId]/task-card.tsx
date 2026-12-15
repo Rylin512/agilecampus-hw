@@ -8,6 +8,7 @@ import { LABEL_COLOR_CLASS } from "@/lib/board-columns";
 import { PRIORITY_BADGE, PRIORITY_TEXT } from "@/lib/task-constants";
 import { SubtaskProgress } from "@/components/subtask-progress";
 import { RejectReasonDialog } from "@/components/reject-reason-dialog";
+import { TaskPinButton, TaskPinReadonlyBadge } from "@/components/task-pin-button";
 import { ACTIVITY_NEW_EVENT } from "@/components/activity-feed";
 import { decideApprovalAction } from "@/app/(app)/dashboard/actions";
 import type { BoardTask } from "./board";
@@ -16,10 +17,14 @@ export function TaskCard({
   task,
   projectId,
   canWrite,
+  canPin = false,
+  onTogglePin,
 }: {
   task: BoardTask;
   projectId: string;
   canWrite: boolean;
+  canPin?: boolean;
+  onTogglePin?: () => void;
 }) {
   // 拖拽浮层由看板 DragOverlay 渲染，这里不再应用 transform：卡片原位留下低透明幽灵
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
@@ -85,7 +90,7 @@ export function TaskCard({
         e.currentTarget.style.setProperty("--rx", "0deg");
         e.currentTarget.style.setProperty("--ry", "0deg");
       }}
-      className={`proj-task-card ac-card proj-card relative p-3 text-sm transition ${
+      className={`group proj-task-card ac-card proj-card relative p-3 text-sm transition ${
         isDragging ? "dragging" : ""
       }`}
     >
@@ -110,13 +115,24 @@ export function TaskCard({
           >
             {task.title}
           </Link>
-          <span
-            className={`ac-badge shrink-0 ${
-              PRIORITY_BADGE[task.priority] ?? "bg-low-soft text-low"
-            }`}
-          >
-            {PRIORITY_TEXT[task.priority] ?? task.priority}
-          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            {canPin && onTogglePin ? (
+              <TaskPinButton
+                pinned={Boolean(task.pinnedAt)}
+                scope="project"
+                onToggle={onTogglePin}
+              />
+            ) : task.pinnedAt ? (
+              <TaskPinReadonlyBadge title="项目已置顶" />
+            ) : null}
+            <span
+              className={`ac-badge shrink-0 ${
+                PRIORITY_BADGE[task.priority] ?? "bg-low-soft text-low"
+              }`}
+            >
+              {PRIORITY_TEXT[task.priority] ?? task.priority}
+            </span>
+          </div>
         </div>
         <p className="proj-task-meta mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
           <span>{task.assigneeName ?? "未分配"}</span>

@@ -36,7 +36,7 @@ export default async function PermissionsPage({
         </Link>
         <h1 className="font-display text-2xl font-semibold text-ink">{team.name} · 权限管理</h1>
         <p className="text-sm text-ink-soft">
-          三项审核权限按人勾选：勾选者可在工作台与消息页处理对应申请。
+          四项团队权限按人勾选：前三项审核权限控制工作台与消息页的审批处理，「项目看板置顶」控制项目页任务置顶。
           管理员始终拥有全部权限，无须勾选。
         </p>
       </header>

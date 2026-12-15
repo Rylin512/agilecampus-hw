@@ -10,6 +10,7 @@ import {
   taskLabels,
   tasks,
   teamMembers,
+  userTaskPins,
   users,
   type TaskPriority,
   type TaskStatus,
@@ -18,6 +19,7 @@ import { AppError, ApprovalRequestedError, ForbiddenError } from "./errors";
 import { PRIORITY_TEXT, STATUS_TEXT, TASK_WRITE_ROLES } from "./task-constants";
 import { resolveTaskPropertyValues, applyTaskProperties } from "./properties";
 import { getTeamMembership } from "./team";
+import { hasPermission } from "./team-permissions";
 import { getProjectForUser, validateDateRange } from "./project";
 import { notifyTaskAssigned, notifyTaskCompleted } from "./notify";
 import { recordTaskActivity } from "./activity";
@@ -446,6 +448,7 @@ export async function listProjectTasks(actorId: string, projectId: string) {
       completionNote: tasks.completionNote,
       requireApproval: tasks.requireApproval,
       properties: tasks.properties,
+      pinnedAt: tasks.pinnedAt,
     })
     .from(tasks)
     .leftJoin(users, eq(tasks.assigneeId, users.id))
@@ -850,12 +853,17 @@ export async function listMyTasks(actorId: string) {
       projectId: projects.id,
       projectName: projects.name,
       role: teamMembers.role,
+      personalPinnedAt: userTaskPins.pinnedAt,
     })
     .from(tasks)
     .innerJoin(projects, eq(tasks.projectId, projects.id))
     .innerJoin(
       teamMembers,
       and(eq(teamMembers.teamId, projects.teamId), eq(teamMembers.userId, actorId)),
+    )
+    .leftJoin(
+      userTaskPins,
+      and(eq(userTaskPins.taskId, tasks.id), eq(userTaskPins.userId, actorId)),
     )
     .where(
       and(
@@ -866,6 +874,84 @@ export async function listMyTasks(actorId: string) {
     )
     // PG ASC 默认 NULLS LAST：无截止日的任务排最后
     .orderBy(tasks.dueDate, tasks.sortOrder);
+}
+
+/**
+ * 切换工作台个人置顶（仅当前用户本人可见，只读写 user_task_pins，绝不碰 tasks.pinnedAt）。
+ * 只要当前用户对该任务所在项目有读权限（团队成员），即可置顶/取消置顶。
+ */
+export async function togglePersonalTaskPin(
+  actorId: string,
+  taskId: string,
+): Promise<{ pinned: boolean; pinnedAt: Date | null }> {
+  const [task] = await db
+    .select({ id: tasks.id, projectId: tasks.projectId })
+    .from(tasks)
+    .where(eq(tasks.id, taskId));
+  if (!task) throw new AppError("任务不存在");
+  await requireProjectAccess(actorId, task.projectId);
+
+  const [existing] = await db
+    .select({ pinnedAt: userTaskPins.pinnedAt })
+    .from(userTaskPins)
+    .where(and(eq(userTaskPins.userId, actorId), eq(userTaskPins.taskId, taskId)));
+
+  if (existing) {
+    await db
+      .delete(userTaskPins)
+      .where(and(eq(userTaskPins.userId, actorId), eq(userTaskPins.taskId, taskId)));
+    return { pinned: false, pinnedAt: null };
+  }
+
+  const inserted = await db
+    .insert(userTaskPins)
+    .values({ userId: actorId, taskId })
+    .onConflictDoNothing()
+    .returning({ pinnedAt: userTaskPins.pinnedAt });
+
+  if (inserted[0]) {
+    return { pinned: true, pinnedAt: inserted[0].pinnedAt };
+  }
+  const [after] = await db
+    .select({ pinnedAt: userTaskPins.pinnedAt })
+    .from(userTaskPins)
+    .where(and(eq(userTaskPins.userId, actorId), eq(userTaskPins.taskId, taskId)));
+  return { pinned: Boolean(after), pinnedAt: after?.pinnedAt ?? null };
+}
+
+/**
+ * 切换项目页团队置顶（所有人可见，只读写 tasks.pinnedAt，绝不碰 user_task_pins）。
+ * 严格校验当前用户是否为团队管理员，或已勾选该团队的「项目看板置顶」权限；无权限抛 ForbiddenError。
+ */
+export async function toggleProjectTaskPin(
+  actorId: string,
+  taskId: string,
+  projectId?: string,
+): Promise<{ pinned: boolean; pinnedAt: Date | null }> {
+  const [task] = await db
+    .select({ id: tasks.id, projectId: tasks.projectId, pinnedAt: tasks.pinnedAt })
+    .from(tasks)
+    .where(eq(tasks.id, taskId));
+  if (!task) throw new AppError("任务不存在");
+  if (projectId && task.projectId !== projectId) throw new AppError("任务不属于该项目");
+
+  const access = await requireProjectAccess(actorId, task.projectId);
+  const membership = await getTeamMembership(actorId, access.project.teamId);
+  if (!membership || !hasPermission(membership.role, membership, "pin_task")) {
+    throw new ForbiddenError("没有项目看板置顶权限");
+  }
+
+  if (task.pinnedAt !== null) {
+    await db.update(tasks).set({ pinnedAt: null }).where(eq(tasks.id, taskId));
+    return { pinned: false, pinnedAt: null };
+  }
+
+  const [updated] = await db
+    .update(tasks)
+    .set({ pinnedAt: sql`now()` })
+    .where(eq(tasks.id, taskId))
+    .returning({ pinnedAt: tasks.pinnedAt });
+  return { pinned: true, pinnedAt: updated?.pinnedAt ?? null };
 }
 
 // 工作台子任务进度：给定父任务 id 集合（= listMyTasks 的返回），按父聚合直接子级的总数与完成数。
