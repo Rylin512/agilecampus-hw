@@ -10,17 +10,21 @@ import {
   useTransition,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IdentityBadge } from "@/components/badges";
+import { MessageForwardDialog, type ForwardTarget } from "@/components/message-forward-dialog";
+import { ContextMenu, type ContextMenuEntry } from "@/components/context-menu";
 import { FilePreviewModal } from "@/components/file-preview";
 import { FileTypeIcon } from "@/components/file-type-icon";
 import { AttachmentSourceButton } from "@/components/attachment-source-button";
 import { LibraryPicker, type LibraryPickItem } from "@/components/library-picker";
 import { RejectReasonDialog } from "@/components/reject-reason-dialog";
 import { useMessagesPanel } from "@/components/messages-panel-context";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { detectPreviewKind } from "@/lib/file-preview";
 import { MAX_FILE_SIZE, MAX_FILE_SIZE_LABEL } from "@/lib/file-limits";
 import { uploadFileRaw } from "@/lib/upload-client";
@@ -48,8 +52,10 @@ import {
 } from "@/lib/time";
 import {
   createGroupAction,
+  deleteMessageAction,
   dissolveGroupAction,
   findUserForGroupAction,
+  forwardMessageAction,
   getConversationsAction,
   inviteToGroupAction,
   kickMemberAction,
@@ -300,11 +306,13 @@ function SystemMessageItem({
   timeZone,
   onOpenDetail,
   onDecided,
+  onContextMenu,
 }: {
   m: SystemMessageRow;
   timeZone: string;
   onOpenDetail: (m: SystemMessageRow) => void;
   onDecided: () => void;
+  onContextMenu?: (e: ReactMouseEvent<HTMLLIElement>) => void;
 }) {
   const [busy, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -339,7 +347,10 @@ function SystemMessageItem({
   }
 
   return (
-    <li className={`px-4 py-3 ${m.readAt ? "" : "bg-primary-soft/40"}`}>
+    <li
+      className={`px-4 py-3 ${m.readAt ? "" : "bg-primary-soft/40"}`}
+      onContextMenu={onContextMenu}
+    >
       <p className="text-xs leading-relaxed text-ink-soft">{m.content}</p>
       <div className="mt-1 flex flex-wrap items-center gap-1.5">
         <span className="text-[11px] text-ink-faint">{fmtTime(timeZone, m.createdAt.toISOString())}</span>
@@ -408,15 +419,18 @@ function GroupBubble({
   m,
   tz,
   highlighted,
+  onContextMenu,
 }: {
   m: GroupMessageView;
   tz: string;
   highlighted: boolean;
+  onContextMenu?: (e: ReactMouseEvent<HTMLDivElement>) => void;
 }) {
   return (
     <div
       data-message-id={m.id}
       className={`flex min-w-0 scroll-mt-4 ${m.mine ? "justify-end" : "justify-start"}`}
+      onContextMenu={onContextMenu}
     >
       <div className={`min-w-0 max-w-[75%] ${m.mine ? "items-end" : "items-start"} flex flex-col gap-0.5`}>
         {!m.mine && <span className="px-1 text-[11px] text-ink-faint">{m.senderName}</span>}
@@ -507,6 +521,23 @@ export function MessagesClient({
   const [listWidth, setListWidth] = useState(variant === "panel" ? 220 : 280);
   // 一次性提示横幅（被移出群聊、群已解散、邀请处理异常等）
   const [notice, setNotice] = useState("");
+  // 右键菜单（会话列表 / 消息气泡 / 系统消息共用一份）
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    title: string;
+    entries: ContextMenuEntry[];
+  } | null>(null);
+  const [forwardMessage, setForwardMessage] = useState<{
+    sourceType: "dm" | "group";
+    sourceId: string;
+    messageId: string;
+    sourceLabel: string;
+    sourcePreview: string;
+  } | null>(null);
+  const [forwardBusy, setForwardBusy] = useState(false);
+  const [forwardError, setForwardError] = useState("");
+  const [deletingMessageId, setDeletingMessageId] = useState<string | null>(null);
 
   // 私信：搜索用户名（错则留在输入框提示重输，对则加入消息列表）
   const [query, setQuery] = useState("");
@@ -1628,12 +1659,202 @@ export function MessagesClient({
     }`;
   }
 
-  const placeholder =
-    selection?.kind === "dm" && peer
-      ? `发消息给 ${peer.name}…`
-      : selection?.kind === "group" && group
-        ? `发消息到 ${group.name}…`
-        : "";
+  function openContextMenu(
+    event: { preventDefault: () => void; clientX: number; clientY: number },
+    title: string,
+    entries: ContextMenuEntry[],
+  ) {
+    event.preventDefault();
+    setContextMenu({ x: event.clientX, y: event.clientY, title, entries });
+  }
+
+  async function copyWithNotice(text: string, label: string) {
+    const ok = await copyTextToClipboard(text);
+    setNotice(ok ? `${label}已复制到剪贴板` : "复制失败，请手动选择文本复制");
+  }
+
+  function downloadMessageAttachment(att: { id: string; filename: string }) {
+    const link = document.createElement("a");
+    link.href = `/api/dm/attachments/${att.id}`;
+    link.download = att.filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  function messageMenuEntries(
+    message: ChatMessage,
+    source: { kind: "dm" | "group"; id: string; label: string },
+  ): ContextMenuEntry[] {
+    const entries: ContextMenuEntry[] = [];
+    const content = message.content;
+    const attachment = message.attachment;
+    if (content) {
+      entries.push({
+        kind: "action",
+        label: "复制消息内容",
+        onSelect: () => void copyWithNotice(content, "消息内容"),
+      });
+    }
+    entries.push({
+      kind: "action",
+      label: "转发…",
+      disabled: (!content && !attachment) || forwardBusy,
+      onSelect: () => {
+        setForwardError("");
+        setForwardMessage({
+          sourceType: source.kind,
+          sourceId: source.id,
+          messageId: message.id,
+          sourceLabel: source.label,
+          sourcePreview: content || (attachment ? `[文件] ${attachment.filename}` : ""),
+        });
+      },
+    });
+    if (message.mine) {
+      entries.push({
+        kind: "action",
+        label: "删除消息",
+        danger: true,
+        disabled: deletingMessageId !== null,
+        onSelect: () => void deleteMessage(source.kind, source.id, message.id),
+      });
+    }
+    if (attachment) {
+      if (entries.length > 0) entries.push({ kind: "separator" });
+      entries.push({
+        kind: "action",
+        label: "复制附件链接",
+        onSelect: () =>
+          void copyWithNotice(
+            `${window.location.origin}/api/dm/attachments/${attachment.id}`,
+            "附件链接",
+          ),
+      });
+      entries.push({
+        kind: "action",
+        label: "下载附件",
+        onSelect: () => downloadMessageAttachment(attachment),
+      });
+    }
+    return entries;
+  }
+
+  async function submitForward(target: ForwardTarget) {
+    if (!forwardMessage || forwardBusy) return;
+    const source = forwardMessage;
+    setForwardBusy(true);
+    setForwardError("");
+    const r = await forwardMessageAction({
+      sourceType: source.sourceType,
+      sourceId: source.sourceId,
+      messageId: source.messageId,
+      targetKind: target.kind,
+      targetId: target.id,
+    }).catch(NET_FAIL);
+    setForwardBusy(false);
+    if (!r.ok) {
+      setForwardError(r.error);
+      return;
+    }
+    setForwardMessage(null);
+    setNotice(`已转发给 ${r.data.targetName}`);
+    const active = activeRef.current;
+    if (active) {
+      if (target.kind === "dm" && active.kind === "dm" && active.id === target.id) {
+        void refreshDmMsgs(target.id);
+      } else if (target.kind === "group" && active.kind === "group" && active.id === target.id) {
+        void refreshGroupMsgs(target.id);
+      }
+    }
+    refreshConvs();
+  }
+
+  async function deleteMessage(
+    kind: "dm" | "group",
+    conversationId: string,
+    messageId: string,
+  ) {
+    if (deletingMessageId) return;
+    if (!window.confirm("删除这条消息？删除后其他参与者也将无法看到，且不可恢复。")) return;
+    setDeletingMessageId(messageId);
+    setNotice("");
+    const r = await deleteMessageAction({ kind, conversationId, messageId }).catch(NET_FAIL);
+    setDeletingMessageId(null);
+    if (!r.ok) {
+      setNotice(r.error);
+      return;
+    }
+    setMsgs((prev) => prev.filter((m) => m.id !== messageId));
+    setNotice("消息已删除");
+    refreshConvs();
+  }
+
+  function systemConversationMenuEntries(): ContextMenuEntry[] {
+    const entries: ContextMenuEntry[] = [
+      { kind: "action", label: "打开系统消息", onSelect: openSystem },
+    ];
+    const latest = systemMsgs[0];
+    if (latest) {
+      entries.push({ kind: "separator" });
+      entries.push({
+        kind: "action",
+        label: "复制最近一条消息",
+        onSelect: () => void copyWithNotice(latest.content, "系统消息"),
+      });
+    }
+    return entries;
+  }
+
+  function dmConversationMenuEntries(c: DmConversation): ContextMenuEntry[] {
+    const entries: ContextMenuEntry[] = [
+      { kind: "action", label: "打开对话", onSelect: () => selectDm(c) },
+      { kind: "action", label: "复制对方名称", onSelect: () => void copyWithNotice(c.peerName, "名称") },
+    ];
+    if (c.preview) {
+      entries.push({
+        kind: "action",
+        label: "复制最近一条消息",
+        onSelect: () => void copyWithNotice(c.preview ?? "", "最近消息"),
+      });
+    }
+    return entries;
+  }
+
+  function groupConversationMenuEntries(c: GroupConversation): ContextMenuEntry[] {
+    const entries: ContextMenuEntry[] = [
+      { kind: "action", label: "打开群聊", onSelect: () => selectGroup(c) },
+      { kind: "action", label: "复制群名称", onSelect: () => void copyWithNotice(c.name, "群名称") },
+      {
+        kind: "action",
+        label: "打开群管理",
+        onSelect: () => {
+          selectGroup(c);
+          setMembersOpen(true);
+        },
+      },
+      {
+        kind: "action",
+        label: "打开群文件",
+        onSelect: () => {
+          selectGroup(c);
+          setGroupFilesOpen(true);
+          setSyncFile(null);
+          setSyncMsg("");
+          void loadGroupFiles(c.groupId);
+        },
+      },
+    ];
+    if (c.preview) {
+      entries.push({ kind: "separator" });
+      entries.push({
+        kind: "action",
+        label: "复制最近一条消息",
+        onSelect: () => void copyWithNotice(c.preview ?? "", "最近消息"),
+      });
+    }
+    return entries;
+  }
 
   const sendForm = (
     <form onSubmit={handleSend} className="message-composer shrink-0 border-t border-line p-3" data-tutorial="messages-composer">
@@ -1688,7 +1909,6 @@ export function MessagesClient({
             }
           }}
           rows={1}
-          placeholder={placeholder}
           className="max-h-32 min-h-9 flex-1 resize-none rounded-field border border-line-strong bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
           aria-label="消息内容"
         />
@@ -1981,6 +2201,9 @@ export function MessagesClient({
                 <button
                   type="button"
                   onClick={openSystem}
+                  onContextMenu={(e) =>
+                    openContextMenu(e, "系统消息", systemConversationMenuEntries())
+                  }
                   className={rowCls(selection?.kind === "system")}
                 >
                   <span
@@ -2015,6 +2238,9 @@ export function MessagesClient({
                       <button
                         type="button"
                         onClick={() => selectDm(c)}
+                        onContextMenu={(e) =>
+                          openContextMenu(e, `私信 · ${c.peerName}`, dmConversationMenuEntries(c))
+                        }
                         data-conv-kind="dm"
                         className={rowCls(selection?.kind === "dm" && selection.id === c.peerId)}
                       >
@@ -2045,6 +2271,9 @@ export function MessagesClient({
                       <button
                         type="button"
                         onClick={() => selectGroup(c)}
+                        onContextMenu={(e) =>
+                          openContextMenu(e, `群聊 · ${c.name}`, groupConversationMenuEntries(c))
+                        }
                         data-conv-kind="group"
                         className={rowCls(selection?.kind === "group" && selection.id === c.groupId)}
                       >
@@ -2109,6 +2338,7 @@ export function MessagesClient({
               <div
                 ref={listRef}
                 onScroll={handleListScroll}
+                data-tutorial="messages-thread"
                 className="message-thread min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
               >
                 {msgs.length === 0 && (
@@ -2123,6 +2353,17 @@ export function MessagesClient({
                       key={dm.id}
                       data-message-id={dm.id}
                       className={`flex min-w-0 scroll-mt-4 ${dm.mine ? "justify-end" : "justify-start"}`}
+                      onContextMenu={(e) =>
+                        openContextMenu(
+                          e,
+                          "消息操作",
+                          messageMenuEntries(dm, {
+                            kind: "dm",
+                            id: selection.id,
+                            label: `与 ${peer.name} 的私信`,
+                          }),
+                        )
+                      }
                     >
                       <div className={`max-w-[75%] ${dm.mine ? "items-end" : "items-start"} flex flex-col gap-0.5`}>
                         <div
@@ -2447,7 +2688,22 @@ export function MessagesClient({
                   const ambientItems = ambientByMsgId.get(gm.id) ?? [];
                   return (
                     <div key={gm.id} className="space-y-1">
-                      <GroupBubble m={gm} tz={timeZone} highlighted={highlightId === gm.id} />
+                      <GroupBubble
+                        m={gm}
+                        tz={timeZone}
+                        highlighted={highlightId === gm.id}
+                        onContextMenu={(e) =>
+                          openContextMenu(
+                            e,
+                            "消息操作",
+                            messageMenuEntries(gm, {
+                              kind: "group",
+                              id: selection.id,
+                              label: `群聊「${group?.name ?? "群聊"}」`,
+                            }),
+                          )
+                        }
+                      />
                       {ambientItems.map((p) => (
                         <BubbleAmbientBar
                           key={p.id}
@@ -2520,6 +2776,23 @@ export function MessagesClient({
                         timeZone={timeZone}
                         onOpenDetail={setDetailRow}
                         onDecided={refreshSystemMsgs}
+                        onContextMenu={(e) =>
+                          openContextMenu(e, "系统消息操作", [
+                            {
+                              kind: "action",
+                              label: "复制消息内容",
+                              onSelect: () => void copyWithNotice(m.content, "系统消息"),
+                            },
+                            {
+                              kind: "action",
+                              label:
+                                m.approvalType === "task_done"
+                                  ? "查看完成情况"
+                                  : "查看申请详情",
+                              onSelect: () => setDetailRow(m),
+                            },
+                          ])
+                        }
                       />
                     ))}
                   </ul>
@@ -2547,6 +2820,32 @@ export function MessagesClient({
           onClose={() => setInspectingGroupProposal(null)}
           onCommit={(id) => void decideGroupProposal(id, "commit")}
           onReject={(id) => void decideGroupProposal(id, "reject")}
+        />
+      )}
+
+      {forwardMessage && (
+        <MessageForwardDialog
+          sourceLabel={forwardMessage.sourceLabel}
+          sourcePreview={forwardMessage.sourcePreview}
+          conversations={convs}
+          busy={forwardBusy}
+          error={forwardError}
+          onClose={() => {
+            if (forwardBusy) return;
+            setForwardMessage(null);
+            setForwardError("");
+          }}
+          onSubmit={(target) => void submitForward(target)}
+        />
+      )}
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          title={contextMenu.title}
+          entries={contextMenu.entries}
+          onClose={() => setContextMenu(null)}
         />
       )}
 
