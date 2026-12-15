@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Local agent skill assets (not app source):
+    ".agents/**",
+    ".claude/skills/**",
   ]),
 ]);
 
