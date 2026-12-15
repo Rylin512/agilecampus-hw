@@ -1,13 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
-import { and, eq, like, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
 import JSZip from "jszip";
 import { db } from "@/db";
 import {
+  conversations,
   dmAttachments,
   dmGroupMembers,
   dmGroupMessages,
   dmMessages,
+  messages,
+  projectComments,
+  taskActivities,
+  taskAttachments,
+  taskComments,
   tasks,
   teamMembers,
   users,
@@ -27,6 +33,9 @@ import { submitProposal } from "./proposals/service";
 import { createSkill } from "./skill";
 import { createApiToken } from "./api-token";
 import { createPersonalContext } from "./personal-context";
+import { createProjectComment, createTaskComment } from "./comment";
+import { addTaskPlanSegment } from "./task-plan";
+import { addMessageTag } from "./agent/message-tags";
 import { saveAgentFile } from "./agent/files";
 import { generateFile, type GeneratedFile } from "./agent/file-generate";
 
@@ -310,6 +319,226 @@ async function insertGroupMessage(input: {
   return row.id;
 }
 
+type SampleConversationInput = {
+  userId: string;
+  title: string;
+  category: string | null;
+  contextProjectId: string | null;
+  createdAt: Date;
+  turns: Array<{
+    user: string;
+    assistant: string;
+    at: Date;
+    tags?: string[];
+  }>;
+};
+
+async function insertSampleAssistantConversation(input: SampleConversationInput): Promise<string> {
+  const lastTurn = input.turns[input.turns.length - 1];
+  const lastMessageAt = new Date(lastTurn.at.getTime() + 60_000);
+  const [conversation] = await db
+    .insert(conversations)
+    .values({
+      kind: "personal",
+      projectId: null,
+      contextProjectId: input.contextProjectId,
+      ownerId: input.userId,
+      createdById: input.userId,
+      title: input.title,
+      category: input.category,
+      createdAt: input.createdAt,
+      lastMessageAt,
+    })
+    .returning({ id: conversations.id });
+
+  for (const turn of input.turns) {
+    const turnId = randomUUID();
+    const assistantMessageId = randomUUID();
+    await db.insert(messages).values([
+      {
+        id: randomUUID(),
+        conversationId: conversation.id,
+        role: "user",
+        content: turn.user,
+        turnId,
+        createdAt: turn.at,
+      },
+      {
+        id: assistantMessageId,
+        conversationId: conversation.id,
+        role: "assistant",
+        content: turn.assistant,
+        turnId,
+        createdAt: new Date(turn.at.getTime() + 45_000),
+      },
+    ]);
+    for (const tag of turn.tags ?? []) {
+      await addMessageTag(input.userId, assistantMessageId, tag);
+    }
+  }
+  return conversation.id;
+}
+
+/**
+ * 把示例活动的部分时间分散到近 3 周，让欢迎页 15 周热力图出现 2–4 档渐进色块与连续活跃天数，
+ * 而不是全部堆在今天。只调整示例数据的 created_at，不改业务字段与逻辑。
+ */
+async function spreadGuestSampleActivity(input: {
+  userId: string;
+  eventProjectId: string;
+  readingProjectId: string;
+}): Promise<void> {
+  const { userId, eventProjectId, readingProjectId } = input;
+  const now = new Date();
+  const daysAgo = (days: number, extraMinutes = 0) =>
+    new Date(now.getTime() - days * 86_400_000 - extraMinutes * 60_000);
+
+  const sampleTasks = await db
+    .select({ id: tasks.id, title: tasks.title })
+    .from(tasks)
+    .where(inArray(tasks.projectId, [eventProjectId, readingProjectId]));
+  const taskIds = sampleTasks.map((t) => t.id);
+  if (taskIds.length === 0) return;
+  const idOf = (title: string) => sampleTasks.find((t) => t.title === title)?.id;
+  const writingTaskId = idOf("撰写活动策划书");
+  const surveyTaskId = idOf("调研同学需求");
+  const posterTaskId = idOf("设计宣传海报");
+  const venueTaskId = idOf("确认场地与物资");
+  const pickBookTaskId = idOf("确定分享书目");
+  const subtaskAId = idOf("收集往期活动资料");
+  const pendingApprovalTaskId = idOf("布置活动现场签到台");
+
+  // 任务附件：按来源任务分散到不同日期（每份 +2 分）
+  const attachmentDays = new Map<string, number>([
+    ["报名表单结构.json", 0],
+    ["活动策划书.docx", 1],
+    ["活动分工表.xlsx", 2],
+    ["活动宣传海报.png", 3],
+    ["活动宣传方案.pptx", 3],
+    ["活动素材包.zip", 4],
+    ["海报需求说明.txt", 5],
+    ["活动场地平面图.pdf", 6],
+    ["物资清单.txt", 18],
+    ["活动策划书模板.md", 7],
+    ["活动预算表.csv", 0],
+    ["分享会流程.md", 7],
+  ]);
+  const attachmentRows = await db
+    .select({ id: taskAttachments.id, filename: taskAttachments.filename })
+    .from(taskAttachments)
+    .where(inArray(taskAttachments.taskId, taskIds));
+  for (const [index, row] of attachmentRows.entries()) {
+    const day = attachmentDays.get(row.filename);
+    if (day === undefined) continue;
+    await db
+      .update(taskAttachments)
+      .set({ createdAt: daysAgo(day, index * 7) })
+      .where(eq(taskAttachments.id, row.id));
+  }
+
+  // 任务动态：主任务完成、子任务完成与推进中状态
+  const activityRows = await db
+    .select({
+      id: taskActivities.id,
+      taskId: taskActivities.taskId,
+      type: taskActivities.type,
+      field: taskActivities.field,
+      newValue: taskActivities.newValue,
+    })
+    .from(taskActivities)
+    .where(and(eq(taskActivities.actorId, userId), inArray(taskActivities.taskId, taskIds)));
+  for (const [index, row] of activityRows.entries()) {
+    let day: number | null = null;
+    if (row.taskId === pickBookTaskId && row.field === "状态" && row.newValue === "已完成") {
+      day = 7;
+    } else if (row.taskId === venueTaskId && row.field === "状态" && row.newValue === "已完成") {
+      day = 7;
+    } else if (
+      writingTaskId &&
+      row.taskId === writingTaskId &&
+      row.type === "subtask_done"
+    ) {
+      day = 6;
+    } else if (
+      surveyTaskId &&
+      row.taskId === surveyTaskId &&
+      row.field === "状态" &&
+      row.newValue === "进行中"
+    ) {
+      day = 10;
+    } else if (
+      pendingApprovalTaskId &&
+      row.taskId === pendingApprovalTaskId &&
+      row.field === "状态" &&
+      row.newValue === "进行中"
+    ) {
+      day = 0;
+    } else if (subtaskAId && row.taskId === subtaskAId && row.field === "状态") {
+      day = 6;
+    }
+    if (day === null) continue;
+    await db
+      .update(taskActivities)
+      .set({ createdAt: daysAgo(day, 5 + index * 3) })
+      .where(eq(taskActivities.id, row.id));
+  }
+
+  // 任务/项目留言：与对应任务附件同一天，增强协作积分
+  const commentRows = await db
+    .select({ id: taskComments.id, taskId: taskComments.taskId })
+    .from(taskComments)
+    .where(and(eq(taskComments.authorId, userId), inArray(taskComments.taskId, taskIds)));
+  const outlineTaskId = idOf("制作分享提纲");
+  for (const row of commentRows) {
+    let day: number | null = null;
+    if (writingTaskId && row.taskId === writingTaskId) day = 6;
+    else if (posterTaskId && row.taskId === posterTaskId) day = 2;
+    else if (venueTaskId && row.taskId === venueTaskId) day = 5;
+    else if (outlineTaskId && row.taskId === outlineTaskId) day = 8;
+    if (day === null) continue;
+    await db
+      .update(taskComments)
+      .set({ createdAt: daysAgo(day, 22) })
+      .where(eq(taskComments.id, row.id));
+  }
+  const projectCommentRows = await db
+    .select({ id: projectComments.id, projectId: projectComments.projectId })
+    .from(projectComments)
+    .where(
+      and(
+        eq(projectComments.authorId, userId),
+        inArray(projectComments.projectId, [eventProjectId, readingProjectId]),
+      ),
+    );
+  for (const row of projectCommentRows) {
+    const day = row.projectId === eventProjectId ? 7 : 0;
+    await db
+      .update(projectComments)
+      .set({ createdAt: daysAgo(day, day === 0 ? 0 : 31) })
+      .where(eq(projectComments.id, row.id));
+  }
+
+  // 群聊里自己发的一条消息放到 3 天前；其余消息保持最近时间用于会话预览
+  const ownGroupMessages = await db
+    .select({ id: dmGroupMessages.id })
+    .from(dmGroupMessages)
+    .where(
+      and(
+        eq(dmGroupMessages.senderId, userId),
+        sql`${dmGroupMessages.groupId} in (select id from dm_groups where owner_id = ${userId})`,
+      ),
+    )
+    .orderBy(asc(dmGroupMessages.createdAt));
+  const groupMessageDays = [3, 1];
+  for (const [index, row] of ownGroupMessages.entries()) {
+    const day = groupMessageDays[index] ?? 1;
+    await db
+      .update(dmGroupMessages)
+      .set({ createdAt: daysAgo(day, index * 5) })
+      .where(eq(dmGroupMessages.id, row.id));
+  }
+}
+
 export type GuestSeedInput = {
   userId: string;
   teamId: string;
@@ -432,6 +661,23 @@ export async function seedGuestExperienceSamples(input: GuestSeedInput): Promise
     .where(eq(tasks.projectId, readingProjectId));
   const outlineTask = readingTaskRows.find((t) => t.title === "制作分享提纲");
   if (outlineTask) await togglePersonalTaskPin(userId, outlineTask.id);
+
+  // 个人日程计划：让工作台「今日计划」与日程表有可直接查看的排期段
+  if (writingTask) {
+    await addTaskPlanSegment(userId, writingTask.id, eventProjectId, today, addDays(today, 2));
+  }
+  if (pendingApprovalTask) {
+    await addTaskPlanSegment(
+      userId,
+      pendingApprovalTask.id,
+      eventProjectId,
+      today,
+      addDays(today, 1),
+    );
+  }
+  if (outlineTask) {
+    await addTaskPlanSegment(userId, outlineTask.id, readingProjectId, addDays(today, 1), addDays(today, 3));
+  }
 
   // ---------------------------------------------------------------- 更丰富的资源库文件类型
   const files = await getSampleFiles();
@@ -609,6 +855,12 @@ export async function seedGuestExperienceSamples(input: GuestSeedInput): Promise
     attachmentId: groupAttachmentId,
     createdAt: minutesAgo(10),
   });
+  await insertGroupMessage({
+    groupId: group.id,
+    senderId: userId,
+    content: "报名统计表已更新：线上报名 41 人，线下还有名额，大家继续帮忙转发～",
+    createdAt: minutesAgo(6),
+  });
   await db
     .update(dmGroupMembers)
     .set({ lastReadAt: minutesAgo(30) })
@@ -672,6 +924,128 @@ export async function seedGuestExperienceSamples(input: GuestSeedInput): Promise
       ].join("\n"),
       "utf8",
     ),
+  });
+  await saveAgentFile(userId, {
+    filename: "AI读书分享会提纲.md",
+    mimeType: "text/markdown; charset=utf-8",
+    data: Buffer.from(
+      [
+        "# 读书分享会提纲（示例）",
+        "",
+        "## 开场",
+        "- 主持人介绍本期书目《原子习惯》与分享流程",
+        "",
+        "## 核心分享",
+        "- 习惯回路：提示 → 渴求 → 反应 → 奖励",
+        "- 把目标拆成可执行的小步骤",
+        "",
+        "## 互动讨论",
+        "- 你最近想养成的一个习惯是什么？",
+        "- 如何为它设计更简单的起点？",
+        "",
+        "> 这是助手生成的第二份示例文件，可在「生成文件」浮层中预览或下载。",
+      ].join("\n"),
+      "utf8",
+    ),
+  });
+  if (posterTask) {
+    await createTaskComment(
+      userId,
+      posterTask.id,
+      "海报初稿已上传，主视觉采用清爽校园风；确认后即可用于公众号推文。",
+    );
+  }
+  await createProjectComment(
+    userId,
+    readingProjectId,
+    "读书分享会筹备留言：本周确认分享书目与领读人，下周完成分享提纲。",
+  );
+  if (venueTask) {
+    await createTaskComment(
+      userId,
+      venueTask.id,
+      "场地已预约，物资清单已核对，投影转接线已借到。",
+    );
+  }
+  if (outlineTask) {
+    await createTaskComment(
+      userId,
+      outlineTask.id,
+      "分享提纲已按 60 分钟流程整理，附件可直接在线编辑。",
+    );
+  }
+
+  // ---------------------------------------------------------------- 示例 AI 助手对话与标签
+  const daysAgo = (days: number, extraMinutes = 0) =>
+    new Date(now.getTime() - days * 86_400_000 - extraMinutes * 60_000);
+  await insertSampleAssistantConversation({
+    userId,
+    title: "校园活动策划进度梳理",
+    category: "策划",
+    contextProjectId: eventProjectId,
+    createdAt: daysAgo(1, 25),
+    turns: [
+      {
+        user: "帮我梳理「校园活动策划」项目目前的进度、风险和下一步重点。",
+        at: daysAgo(1, 25),
+        assistant: [
+          "已结合当前项目上下文整理：",
+          "",
+          "1. **已完成**：确认场地与物资、收集往期活动资料；活动策划书模板、预算表与分工表已上传到任务附件和资源库。",
+          "2. **进行中 / 风险**：调研同学需求仍在进行中，已经逾期，建议尽快补充问卷催填与回收跟进。",
+          "3. **待你拍板**：看板上有 4 条幽灵提案（盘古守望 / 外部 MCP / 群聊听诊），其中外部 Agent 建议调整海报优先级，可去项目看板逐条确认或忽略。",
+          "4. **下一步**：推进撰写活动策划书，确认宣传海报排期后启动推文与报名。",
+        ].join("\n"),
+        tags: ["活动进度", "风险"],
+      },
+    ],
+  });
+  await insertSampleAssistantConversation({
+    userId,
+    title: "读书分享会流程建议",
+    category: "学习",
+    contextProjectId: readingProjectId,
+    createdAt: daysAgo(4, 15),
+    turns: [
+      {
+        user: "读书分享会需要准备哪些环节？帮我列一个提纲。",
+        at: daysAgo(4, 15),
+        assistant: [
+          "可以参考这份 60 分钟分享会提纲：",
+          "",
+          "- **开场 5 分钟**：主持人介绍书目与流程。",
+          "- **领读分享 20 分钟**：围绕《原子习惯》讲清习惯回路与核心观点。",
+          "- **分组讨论 15 分钟**：结合自己的习惯拆解小步骤。",
+          "- **互动体验 10 分钟**：每人写下本周最小行动。",
+          "- **总结与合影 10 分钟**：收集团队反馈并合影。",
+          "",
+          "需要的话我可以把提纲整理成 Word 或 Markdown 文件。",
+        ].join("\n"),
+        tags: ["分享会"],
+      },
+    ],
+  });
+  await insertSampleAssistantConversation({
+    userId,
+    title: "新手体验小贴士",
+    category: null,
+    contextProjectId: null,
+    createdAt: daysAgo(7, 10),
+    turns: [
+      {
+        user: "这几个示例项目和功能我该从哪里开始体验？",
+        at: daysAgo(7, 10),
+        assistant: [
+          "建议按这个顺序体验：",
+          "",
+          "1. **欢迎页**：近 15 周活跃热力图与右侧「今日聚焦 / 进行中项目」展示示例协作数据。",
+          "2. **项目看板**：进入「校园活动策划」，查看幽灵卡片并用盾牌面板查看 6 维护栏，再采纳或忽略。",
+          "3. **群聊与资源库**：到「校园活动策划讨论群」体验群文件同步、确认卡与右键转发；在资源库右键文件可复制/移动/查看属性。",
+          "4. **AI 助手与 MCP**：在顶部对话标题打开历史浮层，按项目 / 分类 / 消息标签检索；AI 配置页可查看演示令牌与 MCP 工具。",
+        ].join("\n"),
+        tags: ["入门"],
+      },
+    ],
   });
 
   // ---------------------------------------------------------------- 幽灵卡片（待拍板提案）
@@ -795,6 +1169,9 @@ export async function seedGuestExperienceSamples(input: GuestSeedInput): Promise
   // ---------------------------------------------------------------- 资源库汇总
   await syncTeamLibrary(userId, teamId, { force: true });
   await syncPersonalLibrary(userId, { force: true });
+
+  // 将示例活动时间分散到近 3 周，供欢迎页热力图展示渐进色块
+  await spreadGuestSampleActivity({ userId, eventProjectId, readingProjectId });
 }
 
 /** 仅测试/维护用：清理模块级文件缓存（避免测试间相互影响） */

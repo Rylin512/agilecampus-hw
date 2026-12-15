@@ -6,17 +6,21 @@ import {
   aiProposals,
   apiTokens,
   approvalRequests,
+  conversations,
   dmGroupMessages,
   dmGroups,
   dmMessages,
   libraries,
   libraryFolders,
   libraryItems,
+  messageTags,
+  messages,
   personalContexts,
   projects,
   resourceUsages,
   skills,
   taskAttachments,
+  taskPlans,
   tasks,
   teamMembers,
   teams,
@@ -40,6 +44,7 @@ import { createGroup } from "@/lib/group-chat";
 import { joinTeam } from "@/lib/team";
 import { verifyPassword } from "@/lib/password";
 import { syncPersonalLibrary } from "@/lib/library/sync";
+import { getWelcomeActivityHeatmap } from "@/lib/welcome-activity";
 import { createLibraryFolder, ensureLibrary } from "@/lib/library/folders";
 import { blobPath } from "@/lib/blob-store";
 import { resetDb } from "./helpers";
@@ -261,6 +266,7 @@ describe("免注册体验账号", () => {
       .from(projects)
       .where(eq(projects.teamId, guestTeam.id));
     const eventProject = projectRows.find((p) => p.name.includes("校园活动策划"))!;
+    const readingProject = projectRows.find((p) => p.name.includes("读书分享会"))!;
 
     const peers = await db
       .select({ id: users.id, guestExpiresAt: users.guestExpiresAt })
@@ -347,9 +353,55 @@ describe("免注册体验账号", () => {
         "活动签到表.xlsx",
         "嘉宾邀请话术.md",
         "AI活动流程摘要.md",
+        "AI读书分享会提纲.md",
       ]),
     );
     expect(filenames.some((name) => name.endsWith("-SKILL.md"))).toBe(true);
+
+    // AI 助手示例对话：按项目归类（活动 / 读书 / 未指定）并带私有标签
+    const sampleConversations = await db
+      .select({
+        id: conversations.id,
+        title: conversations.title,
+        category: conversations.category,
+        contextProjectId: conversations.contextProjectId,
+      })
+      .from(conversations)
+      .where(and(eq(conversations.ownerId, guest.id), eq(conversations.kind, "personal")));
+    expect(sampleConversations).toHaveLength(3);
+    expect(
+      sampleConversations.some((c) => c.contextProjectId === eventProject.id),
+    ).toBe(true);
+    expect(
+      sampleConversations.some((c) => c.contextProjectId === readingProject.id),
+    ).toBe(true);
+    expect(sampleConversations.some((c) => c.contextProjectId === null)).toBe(true);
+    const sampleMessages = await db
+      .select({ id: messages.id, role: messages.role })
+      .from(messages)
+      .where(
+        inArray(
+          messages.conversationId,
+          sampleConversations.map((c) => c.id),
+        ),
+      );
+    expect(sampleMessages.filter((m) => m.role === "assistant").length).toBeGreaterThanOrEqual(3);
+    const sampleTags = await db
+      .select({ tag: messageTags.tag })
+      .from(messageTags)
+      .where(eq(messageTags.userId, guest.id));
+    expect(new Set(sampleTags.map((t) => t.tag))).toEqual(
+      new Set(["活动进度", "风险", "分享会", "入门"]),
+    );
+
+    // 欢迎页 15 周热力图：示例活动分散在近两周，覆盖 5 档色阶且保留连续活跃
+    const heatmap = await getWelcomeActivityHeatmap(guest.id, "Asia/Shanghai");
+    expect(heatmap.activeDays).toBeGreaterThanOrEqual(8);
+    expect(heatmap.streak).toBeGreaterThanOrEqual(7);
+    const levels = new Set(heatmap.days.filter((d) => d.score > 0).map((d) => d.level));
+    for (const level of [1, 2, 3, 4] as const) {
+      expect(levels.has(level)).toBe(true);
+    }
 
     expect(
       await db.select({ id: skills.id }).from(skills).where(eq(skills.userId, guest.id)),
@@ -374,6 +426,11 @@ describe("免注册体验账号", () => {
       .from(tasks)
       .where(eq(tasks.projectId, eventProject.id));
     expect(projectTasks.some((t) => t.pinnedAt !== null)).toBe(true);
+    const planRows = await db
+      .select({ id: taskPlans.id })
+      .from(taskPlans)
+      .where(eq(taskPlans.userId, guest.id));
+    expect(planRows.length).toBeGreaterThanOrEqual(2);
   });
 
   it("清理体验账号时一并删除示例成员与示例会话数据", async () => {
@@ -405,6 +462,15 @@ describe("免注册体验账号", () => {
     ).toHaveLength(0);
     expect(
       await db.select({ id: dmMessages.id }).from(dmMessages).where(eq(dmMessages.senderId, guest.id)),
+    ).toHaveLength(0);
+    expect(
+      await db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.ownerId, guest.id)),
+    ).toHaveLength(0);
+    expect(
+      await db.select({ id: messageTags.id }).from(messageTags).where(eq(messageTags.userId, guest.id)),
     ).toHaveLength(0);
     const [teamProposals] = await db
       .select({ id: aiProposals.id })

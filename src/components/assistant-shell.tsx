@@ -728,6 +728,7 @@ export function AssistantShell({
                 }
                 aria-expanded={activePopover === "history"}
                 aria-controls="assistant-conversation-list"
+                data-tutorial="assistant-history"
                 className={`assistant-history-trigger flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium text-ink transition-colors ${
                   activePopover === "history" ? "assistant-trigger-open" : ""
                 }`}
@@ -792,6 +793,7 @@ export function AssistantShell({
                 onClick={toggleFilesPopover}
                 aria-expanded={activePopover === "files"}
                 aria-controls="assistant-file-board"
+                data-tutorial="assistant-files"
                 aria-label={filesCount > 0 ? `生成文件（${filesCount} 个）` : "生成文件"}
                 title={filesCount > 0 ? `生成文件（${filesCount} 个）` : "生成文件"}
                 className={`assistant-icon-btn relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-soft transition-colors ${
