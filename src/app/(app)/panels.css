@@ -58,65 +58,83 @@
     0 10px 26px rgba(99, 102, 241, 0.12);
 }
 
-/* —— 助手：会话 / 标签 / 生成文件 —— */
-.assistant-conversations {
-  border-bottom: 0;
+/* —— 助手：2 层极简顶栏 + 互斥浮层 —— */
+.assistant-header-wrap {
+  border-bottom: 1px solid var(--color-line);
   padding-bottom: 6px;
 }
-.assistant-conversations-toggle {
-  border-radius: 999px;
-  background: var(--color-canvas);
-  padding: 7px 12px;
-  transition:
-    background-color 0.3s ease,
-    box-shadow 0.3s ease,
-    transform 0.3s var(--soft-ease);
+.assistant-topbar {
+  min-height: 2.75rem;
 }
-.assistant-conversations-toggle:hover {
+.assistant-project-bar {
+  min-height: 2.25rem;
+}
+.assistant-history-trigger {
+  background: var(--color-canvas);
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.assistant-history-trigger:hover {
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
 }
-.assistant-conversation-list {
-  border: 0;
-  border-radius: 1.125rem;
+.assistant-icon-btn {
+  background: transparent;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.assistant-icon-btn:hover:not(:disabled) {
   background: var(--color-canvas);
-  padding: 8px;
+  color: var(--color-ink);
+}
+.assistant-trigger-open {
+  background: var(--color-primary-soft) !important;
+  color: var(--color-primary) !important;
+}
+.assistant-files-badge {
+  background: var(--color-primary);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(99, 102, 241, 0.35);
+}
+.assistant-project-select {
+  border: 0;
+  border-radius: 0.75rem !important;
+  background: var(--color-canvas);
+  padding-left: 0.625rem;
+  padding-right: 1.5rem;
+}
+.assistant-popover {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-pop);
+}
+.assistant-popover-tabs {
+  background: var(--color-canvas);
+}
+.assistant-popover-tab-active {
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+.assistant-group-header {
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
 }
 .assistant-conversation-row {
-  border-radius: 0.75rem;
+  border-radius: 0.625rem;
   transition:
-    background-color 0.3s ease,
-    color 0.3s ease,
-    transform 0.3s var(--soft-ease),
-    box-shadow 0.3s ease;
+    background-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.25s var(--soft-ease),
+    box-shadow 0.2s ease;
 }
 .assistant-conversation-row:hover {
   transform: translateX(2px);
   box-shadow: 0 10px 22px -18px rgba(99, 102, 241, 0.45);
-}
-
-.assistant-boards {
-  padding-bottom: 2px;
-}
-.assistant-board-toggle {
-  border-radius: 999px;
-  background: var(--color-canvas);
-  padding: 6px 12px;
-  transition:
-    background-color 0.3s ease,
-    color 0.3s ease,
-    box-shadow 0.3s ease,
-    transform 0.3s var(--soft-ease);
-}
-.assistant-board-toggle:hover {
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
-}
-.assistant-board-panel {
-  border: 0;
-  border-radius: 1.125rem;
-  background: var(--color-canvas);
-  padding: 10px;
 }
 
 /* —— 助手：聊天区 —— */
@@ -174,18 +192,14 @@
 
 .agent-empty {
   margin: 6px 0;
-  padding: 20px;
+  padding: 18px;
   border-radius: 1.25rem;
   background: var(--color-canvas);
   color: var(--color-ink-faint);
-  line-height: 1.75;
+  line-height: 1.7;
 }
-.agent-empty::before {
-  content: "✦";
-  display: block;
-  margin-bottom: 8px;
-  font-size: 1.4rem;
-  color: var(--color-accent);
+.agent-empty-icon {
+  background: var(--color-primary-soft);
 }
 .agent-composer {
   align-items: center;
@@ -810,10 +824,12 @@ html[data-ui="glass"] .messages-shell {
   background: transparent;
 }
 
-html[data-ui="glass"] .assistant-conversations-toggle,
-html[data-ui="glass"] .assistant-conversation-list,
-html[data-ui="glass"] .assistant-board-toggle,
-html[data-ui="glass"] .assistant-board-panel,
+html[data-ui="glass"] .assistant-header-wrap {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+html[data-ui="glass"] .assistant-history-trigger,
+html[data-ui="glass"] .assistant-popover-tabs,
 html[data-ui="glass"] .agent-bubble-assistant,
 html[data-ui="glass"] .agent-composer,
 html[data-ui="glass"] .agent-empty,
@@ -824,12 +840,81 @@ html[data-ui="glass"] .message-subpanel {
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-html[data-ui="glass"] .assistant-conversations-toggle:hover,
-html[data-ui="glass"] .assistant-board-toggle:hover,
+html[data-ui="glass"] .assistant-history-trigger:hover,
+html[data-ui="glass"] .assistant-icon-btn:hover:not(:disabled),
+html[data-ui="glass"] .assistant-group-header:hover,
 html[data-ui="glass"] .assistant-conversation-row:hover,
 html[data-ui="glass"] .message-row:hover {
   background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+html[data-ui="glass"] .assistant-trigger-open {
+  background: rgba(228, 184, 99, 0.16) !important;
+  border-color: rgba(228, 184, 99, 0.42) !important;
+  color: var(--color-champagne) !important;
+}
+
+html[data-ui="glass"] .assistant-files-badge {
+  background: var(--color-champagne);
+  color: #0b1322;
+  box-shadow: 0 2px 8px rgba(228, 184, 99, 0.35);
+}
+
+html[data-ui="glass"] .assistant-popover {
+  background: rgba(13, 22, 39, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.65);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+}
+
+html[data-ui="glass"] .assistant-popover-tab-active {
+  background: rgba(228, 184, 99, 0.2);
+  color: var(--color-champagne);
+  box-shadow: none;
+}
+
+html[data-ui="glass"] .assistant-conversation-row-active {
+  background: rgba(228, 184, 99, 0.16);
+  color: var(--color-champagne);
+}
+
+html[data-ui="glass"] .assistant-tag-chip {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--color-ink-soft);
+}
+html[data-ui="glass"] .assistant-tag-chip:hover {
+  background: rgba(228, 184, 99, 0.14);
+  border-color: rgba(228, 184, 99, 0.35);
+  color: var(--color-champagne);
+}
+html[data-ui="glass"] .assistant-tag-chip-active,
+html[data-ui="glass"] .assistant-tag-chip-active:hover {
+  background: var(--color-champagne);
+  border-color: var(--color-champagne);
+  color: #0b1322;
+}
+
+html[data-ui="glass"] .agent-empty-icon {
+  background: rgba(228, 184, 99, 0.16);
+  color: var(--color-champagne);
+}
+
+html[data-ui="glass"] .assistant-project-select {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--color-ink);
+}
+html[data-ui="glass"] .assistant-project-select:focus {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(228, 184, 99, 0.55);
+  box-shadow: 0 0 0 3px rgba(228, 184, 99, 0.16);
+}
+html[data-ui="glass"] .assistant-project-select option {
+  background: #0f1a2e;
+  color: #f1f5f9;
 }
 
 /* 用户发送气泡：去紫蓝渐变，改香槟微透玻璃 */

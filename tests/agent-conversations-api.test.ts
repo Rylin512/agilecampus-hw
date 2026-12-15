@@ -32,6 +32,15 @@ function msgCtx(messageId: string) {
   return { params: Promise.resolve({ messageId }) };
 }
 
+function postReq(body?: unknown) {
+  return new Request("http://test/api/chat/conversations", {
+    method: "POST",
+    ...(body !== undefined
+      ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }
+      : {}),
+  });
+}
+
 function patchReq(body: unknown) {
   return new Request("http://test/api/chat/conversations/x", {
     method: "PATCH",
@@ -88,6 +97,23 @@ describe("POST /api/chat/conversations", () => {
     const secondData = (await second.json()) as { conversation: { id: string } };
     expect(secondData.conversation.id).toBe(firstData.conversation.id);
     expect(await countPersonalConversations(student.id)).toBe(1);
+  });
+
+  it("新建会话支持传入 contextProjectId；越权项目 → 403", async () => {
+    const { student, outsider, project } = await scene();
+    authMock.userId = student.id;
+
+    const okRes = await createConversationRoute(postReq({ contextProjectId: project.id }));
+    expect(okRes.status).toBe(200);
+    const okData = (await okRes.json()) as {
+      conversation: { contextProjectId: string | null; contextProjectName: string | null };
+    };
+    expect(okData.conversation.contextProjectId).toBe(project.id);
+    expect(okData.conversation.contextProjectName).toBe("赤壁演习");
+
+    authMock.userId = outsider.id;
+    const deniedRes = await createConversationRoute(postReq({ contextProjectId: project.id }));
+    expect(deniedRes.status).toBe(403);
   });
 });
 
@@ -159,6 +185,55 @@ describe("PATCH /api/chat/conversations/:id", () => {
     expect(
       (await renameConversationRoute(patchReq({ title: "抢" }), convCtx(theirs.id))).status,
     ).toBe(404);
+  });
+
+  it("支持持久化绑定与解绑 contextProjectId；无权项目 → 403，畸形项目 id → 400", async () => {
+    const { student, outsider, project } = await scene();
+    authMock.userId = student.id;
+    const conv = await startPersonalConversation(student.id);
+
+    const bindRes = await renameConversationRoute(
+      patchReq({ contextProjectId: project.id }),
+      convCtx(conv.id),
+    );
+    expect(bindRes.status).toBe(200);
+    const bindData = (await bindRes.json()) as {
+      conversation: { contextProjectId: string | null; contextProjectName: string | null };
+    };
+    expect(bindData.conversation.contextProjectId).toBe(project.id);
+    expect(bindData.conversation.contextProjectName).toBe("赤壁演习");
+
+    const unbindRes = await renameConversationRoute(
+      patchReq({ contextProjectId: null }),
+      convCtx(conv.id),
+    );
+    expect(unbindRes.status).toBe(200);
+    const unbindData = (await unbindRes.json()) as {
+      conversation: { contextProjectId: string | null; contextProjectName: string | null };
+    };
+    expect(unbindData.conversation.contextProjectId).toBeNull();
+    expect(unbindData.conversation.contextProjectName).toBeNull();
+
+    expect(
+      (
+        await renameConversationRoute(
+          patchReq({ contextProjectId: "not-a-uuid" }),
+          convCtx(conv.id),
+        )
+      ).status,
+    ).toBe(400);
+
+    // 越权用户尝试给自己的会话绑定别人的项目 → 403
+    authMock.userId = outsider.id;
+    const outsiderConv = await startPersonalConversation(outsider.id);
+    expect(
+      (
+        await renameConversationRoute(
+          patchReq({ contextProjectId: project.id }),
+          convCtx(outsiderConv.id),
+        )
+      ).status,
+    ).toBe(403);
   });
 });
 

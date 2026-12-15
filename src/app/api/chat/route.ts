@@ -80,6 +80,8 @@ export async function POST(req: Request) {
       conversationId: result.conversationId,
       conversationTitle: result.conversationTitle,
       conversationCategory: result.conversationCategory,
+      conversationContextProjectId: result.conversationContextProjectId,
+      conversationContextProjectName: result.conversationContextProjectName,
       conversationCreatedAt: result.conversationCreatedAt.toISOString(),
       lastMessageAt: result.lastMessageAt.toISOString(),
       turnId: result.turnId,

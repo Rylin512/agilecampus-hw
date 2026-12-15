@@ -338,7 +338,7 @@ export async function runAgentTurn(params: RunAgentTurnParams) {
         })()
       : await (async () => {
           const [conversation, personalSnapshot, tools, focusBlock] = await Promise.all([
-            resolvePersonalConversation(actorId, scope.conversationId),
+            resolvePersonalConversation(actorId, scope.conversationId, scope.focusProjectId),
             buildPersonalSnapshot(actorId),
             Promise.resolve(
               scope.focusProjectId

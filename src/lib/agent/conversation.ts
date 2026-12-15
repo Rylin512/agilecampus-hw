@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, type DbTx } from "@/db";
-import { conversations, messages } from "@/db/schema";
+import { conversations, messages, projects } from "@/db/schema";
 import { getProjectForUser } from "@/lib/project";
 import { ForbiddenError, AppError, NotFoundError } from "@/lib/errors";
 import type {
@@ -79,6 +79,8 @@ export type ConversationSummary = {
   id: string;
   title: string | null;
   category: string | null;
+  contextProjectId: string | null;
+  contextProjectName?: string | null;
   createdAt: Date;
   lastMessageAt: Date | null;
 };
@@ -89,9 +91,21 @@ export type PersistedTurn = {
   assistantMessageId: string;
   conversationTitle: string | null;
   conversationCategory: string | null;
+  conversationContextProjectId: string | null;
+  conversationContextProjectName: string | null;
   conversationCreatedAt: Date;
   lastMessageAt: Date;
 };
+
+async function resolveProjectName(projectId: string | null): Promise<string | null> {
+  if (!projectId) return null;
+  const [row] = await db
+    .select({ name: projects.name })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  return row?.name ?? null;
+}
 
 export async function getOrCreateConversation(actorId: string, projectId: string) {
   const access = await getProjectForUser(actorId, projectId);
@@ -110,6 +124,29 @@ export async function getOrCreateConversation(actorId: string, projectId: string
     .values({ kind: "project", projectId, createdById: actorId })
     .returning();
   return created;
+}
+
+/** 我的一条个人会话摘要（带归属项目名，已归档项目也能展示分组名） */
+export async function getPersonalConversationSummary(
+  actorId: string,
+  conversationId: string,
+): Promise<ConversationSummary | null> {
+  if (!isUuid(conversationId)) return null;
+  const [row] = await db
+    .select({
+      id: conversations.id,
+      title: conversations.title,
+      category: conversations.category,
+      contextProjectId: conversations.contextProjectId,
+      contextProjectName: projects.name,
+      createdAt: conversations.createdAt,
+      lastMessageAt: conversations.lastMessageAt,
+    })
+    .from(conversations)
+    .leftJoin(projects, eq(conversations.contextProjectId, projects.id))
+    .where(and(eq(conversations.id, conversationId), personalWhere(actorId)))
+    .limit(1);
+  return row ?? null;
 }
 
 /** 我的一条个人会话；id 非法或不属于我一律 null（绝不把非法串塞进 uuid 列） */
@@ -147,6 +184,7 @@ export async function findLatestPersonalConversation(
 export async function resolvePersonalConversation(
   actorId: string,
   conversationId?: string,
+  contextProjectId?: string | null,
 ): Promise<ConversationRow> {
   if (conversationId) {
     const conv = await getPersonalConversation(actorId, conversationId);
@@ -165,7 +203,12 @@ export async function resolvePersonalConversation(
 
     const [created] = await tx
       .insert(conversations)
-      .values({ kind: "personal", ownerId: actorId, createdById: actorId })
+      .values({
+        kind: "personal",
+        ownerId: actorId,
+        createdById: actorId,
+        contextProjectId: contextProjectId ?? null,
+      })
       .returning();
     return created;
   });
@@ -174,9 +217,27 @@ export async function resolvePersonalConversation(
 /**
  * 「新对话」：最近一条个人会话如果还是空的就复用它（连点两下不堆空行），
  * 否则新建一条。整个过程按用户加锁，与「最近或新建」互斥。
+ * 传入 `contextProjectId` 时先校验项目访问权；复用空会话时同步更新其项目归属。
  */
-export async function startPersonalConversation(actorId: string): Promise<ConversationRow> {
-  return withPersonalLock(actorId, async (tx) => {
+export async function startPersonalConversation(
+  actorId: string,
+  contextProjectId?: string | null,
+): Promise<ConversationSummary> {
+  let verifiedProjectId: string | null | undefined = undefined;
+  let projectName: string | null = null;
+  if (contextProjectId !== undefined) {
+    if (contextProjectId === null) {
+      verifiedProjectId = null;
+    } else {
+      if (!isUuid(contextProjectId)) throw new ForbiddenError("项目不存在或无权访问");
+      const access = await getProjectForUser(actorId, contextProjectId);
+      if (!access) throw new ForbiddenError("项目不存在或无权访问");
+      verifiedProjectId = access.project.id;
+      projectName = access.project.name;
+    }
+  }
+
+  const row = await withPersonalLock(actorId, async (tx) => {
     const [latest] = await tx
       .select()
       .from(conversations)
@@ -190,15 +251,45 @@ export async function startPersonalConversation(actorId: string): Promise<Conver
         .from(messages)
         .where(eq(messages.conversationId, latest.id))
         .limit(1);
-      if (!hasMessage) return latest;
+      if (!hasMessage) {
+        if (verifiedProjectId !== undefined && latest.contextProjectId !== verifiedProjectId) {
+          const [updated] = await tx
+            .update(conversations)
+            .set({ contextProjectId: verifiedProjectId })
+            .where(eq(conversations.id, latest.id))
+            .returning();
+          return updated ?? latest;
+        }
+        return latest;
+      }
     }
 
     const [created] = await tx
       .insert(conversations)
-      .values({ kind: "personal", ownerId: actorId, createdById: actorId })
+      .values({
+        kind: "personal",
+        ownerId: actorId,
+        createdById: actorId,
+        contextProjectId: verifiedProjectId ?? null,
+      })
       .returning();
     return created;
   });
+
+  const resolvedName =
+    verifiedProjectId !== undefined
+      ? projectName
+      : await resolveProjectName(row.contextProjectId);
+
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category,
+    contextProjectId: row.contextProjectId,
+    contextProjectName: resolvedName,
+    createdAt: row.createdAt,
+    lastMessageAt: row.lastMessageAt,
+  };
 }
 
 export async function listPersonalConversations(
@@ -211,10 +302,13 @@ export async function listPersonalConversations(
       id: conversations.id,
       title: conversations.title,
       category: conversations.category,
+      contextProjectId: conversations.contextProjectId,
+      contextProjectName: projects.name,
       createdAt: conversations.createdAt,
       lastMessageAt: conversations.lastMessageAt,
     })
     .from(conversations)
+    .leftJoin(projects, eq(conversations.contextProjectId, projects.id))
     .where(personalWhere(actorId))
     .orderBy(...PERSONAL_ORDER)
     .limit(capped);
@@ -394,10 +488,15 @@ export async function renamePersonalConversation(
       id: conversations.id,
       title: conversations.title,
       category: conversations.category,
+      contextProjectId: conversations.contextProjectId,
       createdAt: conversations.createdAt,
       lastMessageAt: conversations.lastMessageAt,
     });
-  return updated ?? null;
+  if (!updated) return null;
+  return {
+    ...updated,
+    contextProjectName: await resolveProjectName(updated.contextProjectId),
+  };
 }
 
 /** 手动改分类；`category=null` 表示恢复「未分类」。只能改自己的个人会话。 */
@@ -416,10 +515,53 @@ export async function setPersonalConversationCategory(
       id: conversations.id,
       title: conversations.title,
       category: conversations.category,
+      contextProjectId: conversations.contextProjectId,
       createdAt: conversations.createdAt,
       lastMessageAt: conversations.lastMessageAt,
     });
-  return updated ?? null;
+  if (!updated) return null;
+  return {
+    ...updated,
+    contextProjectName: await resolveProjectName(updated.contextProjectId),
+  };
+}
+
+/**
+ * 持久化绑定个人会话的归属项目；`projectId=null` 表示设为「未指定项目」。
+ * 必须先通过 `getProjectForUser` 校验项目访问权，防止越权绑定他人团队项目。
+ */
+export async function setPersonalConversationContextProject(
+  actorId: string,
+  conversationId: string,
+  projectId: string | null,
+): Promise<ConversationSummary | null> {
+  if (!isUuid(conversationId)) return null;
+
+  let projectName: string | null = null;
+  if (projectId !== null) {
+    if (!isUuid(projectId)) throw new ForbiddenError("项目不存在或无权访问");
+    const access = await getProjectForUser(actorId, projectId);
+    if (!access) throw new ForbiddenError("项目不存在或无权访问");
+    projectName = access.project.name;
+  }
+
+  const [updated] = await db
+    .update(conversations)
+    .set({ contextProjectId: projectId })
+    .where(and(eq(conversations.id, conversationId), personalWhere(actorId)))
+    .returning({
+      id: conversations.id,
+      title: conversations.title,
+      category: conversations.category,
+      contextProjectId: conversations.contextProjectId,
+      createdAt: conversations.createdAt,
+      lastMessageAt: conversations.lastMessageAt,
+    });
+  if (!updated) return null;
+  return {
+    ...updated,
+    contextProjectName: projectName,
+  };
 }
 
 /**
@@ -524,6 +666,8 @@ export function toAssistantConversationSummary(
     id: c.id,
     title: c.title,
     category: c.category,
+    contextProjectId: c.contextProjectId ?? null,
+    contextProjectName: c.contextProjectName ?? null,
     createdAt: c.createdAt.toISOString(),
     lastMessageAt: c.lastMessageAt?.toISOString() ?? null,
   };
@@ -550,7 +694,7 @@ export async function getAssistantPanelData(
       activeId = hit.id;
     } else {
       // 超过列表上限、但确实属于我：补到最前面，别让 cookie 指向「看不见的会话」
-      const conv = await getPersonalConversation(actorId, preferredConversationId);
+      const conv = await getPersonalConversationSummary(actorId, preferredConversationId);
       if (conv) {
         activeId = conv.id;
         conversations.unshift(conv);
@@ -591,6 +735,7 @@ export async function persistTurn(
       .select({
         title: conversations.title,
         category: conversations.category,
+        contextProjectId: conversations.contextProjectId,
         createdAt: conversations.createdAt,
         messageCount: sql<number>`(
           select count(*)::int from ${messages}
@@ -648,12 +793,24 @@ export async function persistTurn(
         lastMessageAt: conversations.lastMessageAt,
       });
 
+    let contextProjectName: string | null = null;
+    if (state.contextProjectId) {
+      const [proj] = await tx
+        .select({ name: projects.name })
+        .from(projects)
+        .where(eq(projects.id, state.contextProjectId))
+        .limit(1);
+      contextProjectName = proj?.name ?? null;
+    }
+
     return {
       turnId,
       userMessageId: userRow.id,
       assistantMessageId: assistantRow.id,
       conversationTitle: conv?.title ?? state.title,
       conversationCategory: conv?.category ?? state.category,
+      conversationContextProjectId: state.contextProjectId,
+      conversationContextProjectName: contextProjectName,
       conversationCreatedAt: state.createdAt,
       lastMessageAt: conv?.lastMessageAt ?? new Date(),
     };

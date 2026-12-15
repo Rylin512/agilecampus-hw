@@ -95,6 +95,7 @@ export function AgentChat({
   initialMessages,
   title = "AI 助手",
   subtitle,
+  hideHeader = false,
   emptyHint = "向助手提问，如「当前进度如何？」或「把调研拆成任务」",
   placeholder = "问点什么…",
   disabled = false,
@@ -115,6 +116,8 @@ export function AgentChat({
   initialMessages: ChatMessage[];
   title?: string;
   subtitle?: string;
+  /** 隐藏常驻顶部标题块（仅在空对话占位态展示标题与副标题） */
+  hideHeader?: boolean;
   emptyHint?: string;
   placeholder?: string;
   /** 外壳正在切换会话：只读，避免把这一轮发进下一条会话 */
@@ -134,6 +137,8 @@ export function AgentChat({
     conversationId: string;
     conversationTitle: string | null;
     conversationCategory: string | null;
+    conversationContextProjectId: string | null;
+    conversationContextProjectName: string | null;
     conversationCreatedAt: string;
     lastMessageAt: string;
   }) => void;
@@ -328,6 +333,8 @@ export function AgentChat({
           conversationId: data.conversationId,
           conversationTitle: data.conversationTitle ?? null,
           conversationCategory: data.conversationCategory ?? null,
+          conversationContextProjectId: data.conversationContextProjectId ?? null,
+          conversationContextProjectName: data.conversationContextProjectName ?? null,
           conversationCreatedAt: data.conversationCreatedAt,
           lastMessageAt: data.lastMessageAt,
         });
@@ -693,17 +700,19 @@ export function AgentChat({
 
   return (
     <section className="agent-chat flex h-full min-h-0 flex-col gap-3">
-      <div className="agent-chat-head flex shrink-0 items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="font-display text-[15px] font-semibold tracking-tight text-ink">
-            {title}
-          </h2>
-          {subtitle && (
-            <p className="mt-1 text-xs leading-relaxed text-ink-faint">{subtitle}</p>
-          )}
+      {!hideHeader && (
+        <div className="agent-chat-head flex shrink-0 items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="font-display text-[15px] font-semibold tracking-tight text-ink">
+              {title}
+            </h2>
+            {subtitle && (
+              <p className="mt-1 text-xs leading-relaxed text-ink-faint">{subtitle}</p>
+            )}
+          </div>
+          {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
-      </div>
+      )}
 
       {/* pr-3 + scrollbar-gutter：Windows 的覆盖式滚动条会画在内容右缘，
           草案行尾的删除键曾因此点不到。留出稳定槽位，滚动条出现与否都不压按钮。 */}
@@ -975,7 +984,35 @@ export function AgentChat({
           );
         })}
         {messages.length === 0 && (
-          <p className="agent-empty text-sm text-ink-soft">{emptyHint}</p>
+          <div className="agent-empty flex flex-col items-start gap-2 rounded-2xl p-4 text-sm text-ink-soft">
+            {hideHeader && (
+              <div className="flex items-center gap-2.5">
+                <span className="agent-empty-icon grid h-8 w-8 shrink-0 place-items-center rounded-xl text-primary">
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d="M12 3l2.2 5.4L20 10.6l-5.8 2.2L12 18.2l-2.2-5.4L4 10.6l5.8-2.2L12 3z" />
+                  </svg>
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm font-semibold tracking-tight text-ink">
+                    {title}
+                  </h2>
+                  {subtitle && (
+                    <p className="mt-0.5 text-xs text-ink-faint">{subtitle}</p>
+                  )}
+                </div>
+              </div>
+            )}
+            <p className="text-xs leading-relaxed text-ink-soft">{emptyHint}</p>
+          </div>
         )}
         {/* 续做时上一条已经是带转圈的「正在继续处理后续动作…」，这里不再重复 */}
         {pending && !continuingTurn && (

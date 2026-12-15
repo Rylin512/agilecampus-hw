@@ -4,9 +4,11 @@ import { auth } from "@/lib/auth";
 import {
   deletePersonalConversation,
   getPersonalConversation,
+  getPersonalConversationSummary,
   listPersonalConversationMessages,
   renamePersonalConversation,
   setPersonalConversationCategory,
+  setPersonalConversationContextProject,
   toAssistantConversationSummary,
   type ConversationSummary,
 } from "@/lib/agent/conversation";
@@ -16,15 +18,22 @@ type Ctx = { params: Promise<{ conversationId: string }> };
 
 // Next 16：动态段参数是 Promise，必须 await。
 
-// 改名与分类可单独改，也可一次改两样；category=null 表示恢复「未分类」
+// 改名、分类、归属项目可单独改，也可组合改；category=null 表示未分类，contextProjectId=null 表示未指定项目
 const patchSchema = z
   .object({
     title: z.string().trim().min(1, "请输入标题").max(60, "标题最多 60 字").optional(),
     category: z.string().trim().max(20, "分类最多 20 字").nullable().optional(),
+    contextProjectId: z.uuid("项目 id 无效").nullable().optional(),
   })
-  .refine((d) => d.title !== undefined || d.category !== undefined, {
-    message: "没有要修改的内容",
-  });
+  .refine(
+    (d) =>
+      d.title !== undefined ||
+      d.category !== undefined ||
+      d.contextProjectId !== undefined,
+    {
+      message: "没有要修改的内容",
+    },
+  );
 
 /** 切换会话：取这条会话的基本信息与最近 200 条消息 */
 export async function GET(_req: Request, ctx: Ctx) {
@@ -36,7 +45,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   if (!parsed.success) return NextResponse.json({ error: "会话 id 无效" }, { status: 400 });
 
   try {
-    const conv = await getPersonalConversation(session.user.id, parsed.data);
+    const conv = await getPersonalConversationSummary(session.user.id, parsed.data);
     if (!conv) return NextResponse.json({ error: "会话不存在" }, { status: 404 });
 
     const messages = await listPersonalConversationMessages(
@@ -83,6 +92,13 @@ export async function PATCH(req: Request, ctx: Ctx) {
         session.user.id,
         parsedId.data,
         parsed.data.category,
+      );
+    }
+    if (parsed.data.contextProjectId !== undefined) {
+      updated = await setPersonalConversationContextProject(
+        session.user.id,
+        parsedId.data,
+        parsed.data.contextProjectId,
       );
     }
     if (!updated) return NextResponse.json({ error: "会话不存在" }, { status: 404 });
