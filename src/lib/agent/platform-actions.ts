@@ -71,7 +71,15 @@ import {
   setTaskPlanSegmentColor,
 } from "@/lib/task-plan";
 import { isTaskPlanColor } from "@/lib/task-plan-colors";
-import { uploadAttachment } from "@/lib/attachment";
+import {
+  getAttachmentForDownload,
+  listAttachments,
+  uploadAttachment,
+} from "@/lib/attachment";
+import { readStoredContent } from "@/lib/blob-store";
+import { decodeTextWithFallback, detectPreviewKind } from "@/lib/file-preview";
+import { getLibraryFileRef } from "@/lib/library/content";
+import { readProjectSkillFileForAgent } from "@/lib/library/project-skill";
 import {
   createPropertyDef,
   deletePropertyDef,
@@ -141,7 +149,14 @@ import {
 } from "@/lib/dashboard-layout-store";
 import type { DashboardLayoutDoc } from "@/lib/dashboard-layout";
 
-type ActionRun = (userId: string, input: unknown) => Promise<unknown>;
+type ActionRun = (
+  userId: string,
+  input: unknown,
+  ctx?: PlatformActionContext,
+) => Promise<unknown>;
+
+/** 动作运行上下文：MCP 网关传入请求来源，供下载类动作拼绝对 downloadUrl；缺省（沙盒/REST）回退相对路径 */
+export type PlatformActionContext = { origin?: string };
 
 /**
  * 动作访问级别 —— 令牌权限域校验与幽灵审阅分流都按它判。
@@ -180,13 +195,13 @@ export type PlatformActionDef = {
 function define<S extends z.ZodType>(
   description: string,
   input: S,
-  run: (userId: string, input: z.infer<S>) => Promise<unknown>,
+  run: (userId: string, input: z.infer<S>, ctx?: PlatformActionContext) => Promise<unknown>,
   meta: PlatformActionMetaInput = {},
 ): PlatformActionDefInput {
   return {
     description,
     input,
-    run: (userId, raw) => run(userId, raw as z.infer<S>),
+    run: (userId, raw, ctx) => run(userId, raw as z.infer<S>, ctx),
     meta,
   };
 }
@@ -210,6 +225,49 @@ function toStream(buffer: Buffer): ReadableStream<Uint8Array> {
       controller.close();
     },
   });
+}
+
+/** 文本直出上限（字节）：超过则不截断冒充全文，改回 Bearer 下载链接 */
+const TEXT_INLINE_MAX_BYTES = 256 * 1024;
+const DOWNLOAD_AUTH_HINT = "Bearer <同一令牌>";
+
+function isInlineTextFile(filename: string, mimeType: string | null, size: number): boolean {
+  return size <= TEXT_INLINE_MAX_BYTES && detectPreviewKind(filename, mimeType) === "text";
+}
+
+function bufferToArrayBuffer(data: Buffer): ArrayBuffer {
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+}
+
+/**
+ * 文本与二进制分流：轻量文本直出原文；二进制/超限文件只回 Bearer 下载链接，绝不截断返回残缺正文。
+ * 调用方必须先以元数据 size 判过上限再调 readBytes——readStoredContent 对库内 data 分支不设上限。
+ */
+async function downloadOrInline(input: {
+  filename: string;
+  mimeType: string | null;
+  size: number;
+  readBytes: () => Promise<Buffer>;
+  downloadPath: string;
+  ctx?: PlatformActionContext;
+  extra?: Record<string, unknown>;
+}): Promise<Record<string, unknown>> {
+  const base = {
+    filename: input.filename,
+    mimeType: input.mimeType,
+    size: input.size,
+    ...input.extra,
+  };
+  if (isInlineTextFile(input.filename, input.mimeType, input.size)) {
+    const data = await input.readBytes();
+    return { kind: "text", ...base, text: decodeTextWithFallback(bufferToArrayBuffer(data)) };
+  }
+  return {
+    kind: "download",
+    ...base,
+    downloadUrl: `${input.ctx?.origin ?? ""}${input.downloadPath}`,
+    auth: DOWNLOAD_AUTH_HINT,
+  };
 }
 
 function planColor(raw: string | null | undefined): string | null | undefined {
@@ -728,6 +786,45 @@ const RAW_PLATFORM_ACTIONS = {
       });
     },
   ),
+  "task.attachment.list": define(
+    "列出任务附件（仅元数据，含 attachmentId）",
+    z.object({ taskId: z.uuid() }),
+    async (userId, input) => {
+      const rows = await listAttachments(userId, input.taskId);
+      return {
+        taskId: input.taskId,
+        attachments: rows.map((r) => ({
+          attachmentId: r.id,
+          filename: r.filename,
+          mimeType: r.mimeType,
+          size: r.size,
+          createdAt: new Date(r.createdAt).toISOString(),
+          uploaderName: r.uploaderName,
+        })),
+      };
+    },
+  ),
+  "task.attachment.download": define(
+    "获取任务附件原文或 Bearer 下载链接（轻量文本直出，二进制/超限返回链接）",
+    z.object({ attachmentId: z.uuid() }),
+    async (userId, input, ctx) => {
+      const att = await getAttachmentForDownload(userId, input.attachmentId);
+      return downloadOrInline({
+        filename: att.filename,
+        mimeType: att.mimeType,
+        size: att.size,
+        readBytes: () =>
+          readStoredContent(
+            { data: att.data, storageKey: att.storageKey },
+            TEXT_INLINE_MAX_BYTES,
+          ),
+        downloadPath: `/api/agent/attachments/${att.id}`,
+        ctx,
+        extra: { attachmentId: att.id },
+      });
+    },
+    { access: "read" },
+  ),
   "task.label.set": define(
     "全量设置任务标签",
     z.object({ taskId: z.uuid(), labelIds: z.array(z.uuid()) }),
@@ -894,6 +991,39 @@ const RAW_PLATFORM_ACTIONS = {
     "读取资源库文件正文（文本/Word/Excel 抽取）",
     z.object({ itemId: z.uuid(), version: z.number().int().min(1).optional() }),
     async (userId, input) => readLibraryFileText(userId, input.itemId, input.version),
+  ),
+  "library.item.download": define(
+    "获取资源库文件原文或 Bearer 下载链接（轻量文本直出，二进制/超限返回链接）",
+    z.object({ itemId: z.uuid(), version: z.number().int().min(1).optional() }),
+    async (userId, input, ctx) => {
+      const ref = await getLibraryFileRef(userId, input.itemId, input.version);
+      const qs = input.version ? `?version=${ref.version}` : "";
+      return downloadOrInline({
+        filename: ref.filename,
+        mimeType: ref.mimeType,
+        size: ref.size,
+        readBytes: () => readStoredContent({ storageKey: ref.storageKey }, TEXT_INLINE_MAX_BYTES),
+        downloadPath: `/api/agent/library/items/${input.itemId}/content${qs}`,
+        ctx,
+        extra: { itemId: input.itemId, version: ref.version },
+      });
+    },
+    { access: "read" },
+  ),
+  "project.skill.read": define(
+    "读取项目 SKILL.md 全文（按 projectId 直达；超上限时返回下载信息，不截断）",
+    z.object({ projectId: z.uuid() }),
+    async (userId, input, ctx) => {
+      const result = await readProjectSkillFileForAgent(userId, input.projectId);
+      if (result.found && result.oversize) {
+        return {
+          ...result,
+          downloadUrl: `${ctx?.origin ?? ""}${result.downloadPath}`,
+          auth: DOWNLOAD_AUTH_HINT,
+        };
+      }
+      return result;
+    },
   ),
   "library.copy": define(
     "复制资源库文件到另一个库或文件夹",
@@ -1249,6 +1379,7 @@ export async function runPlatformAction(
   userId: string,
   action: string,
   input: unknown,
+  ctx?: PlatformActionContext,
 ): Promise<unknown> {
   const def = getPlatformAction(action);
   if (!def) throw new AppError(`未知操作：${action}`);
@@ -1256,5 +1387,5 @@ export async function runPlatformAction(
   if (!parsed.success) {
     throw new AppError(parsed.error.issues[0]?.message ?? "参数无效");
   }
-  return def.run(userId, parsed.data);
+  return def.run(userId, parsed.data, ctx);
 }

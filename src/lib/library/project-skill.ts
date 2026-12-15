@@ -681,6 +681,88 @@ export async function getProjectSkillSnapshot(
   };
 }
 
+/** 项目 SKILL.md 直出上限（字节）：超过则不返回残缺正文，改走 Bearer 下载 */
+export const PROJECT_SKILL_TEXT_MAX_BYTES = 512 * 1024;
+
+export type ProjectSkillAgentRead =
+  | { found: false; projectId: string; filename: string }
+  | {
+      found: true;
+      oversize: false;
+      projectId: string;
+      itemId: string;
+      filename: string;
+      currentVersion: number;
+      size: number;
+      content: string;
+    }
+  | {
+      found: true;
+      oversize: true;
+      projectId: string;
+      itemId: string;
+      filename: string;
+      currentVersion: number;
+      size: number;
+      downloadPath: string;
+    };
+
+/**
+ * 只读读取项目 SKILL.md（供 MCP 外部客户端）：项目成员校验后按 sourceLink 找已存在的文件，
+ * 绝不自动补建（ensureProjectSkillFile 会写盘，只读工具不能带副作用）；超上限不截断、只回下载路径。
+ */
+export async function readProjectSkillFileForAgent(
+  actorId: string,
+  projectId: string,
+): Promise<ProjectSkillAgentRead> {
+  const access = await getProjectForUser(actorId, projectId);
+  if (!access) throw new ForbiddenError("你没有该项目的访问权限");
+
+  const [row] = await db
+    .select({ item: libraryItems })
+    .from(libraryItems)
+    .innerJoin(librarySourceLinks, eq(librarySourceLinks.itemId, libraryItems.id))
+    .where(
+      and(
+        eq(librarySourceLinks.sourceType, PROJECT_SKILL_SOURCE_TYPE),
+        eq(librarySourceLinks.sourceId, projectId),
+      ),
+    );
+  if (!row) {
+    const meta = await loadProjectWithTeam(projectId);
+    return {
+      found: false,
+      projectId,
+      filename: meta ? buildProjectSkillFilename(meta.teamName, meta.projectName) : "SKILL.md",
+    };
+  }
+
+  const item = row.item;
+  if (item.size > PROJECT_SKILL_TEXT_MAX_BYTES) {
+    return {
+      found: true,
+      oversize: true,
+      projectId,
+      itemId: item.id,
+      filename: item.filename,
+      currentVersion: item.currentVersion,
+      size: item.size,
+      downloadPath: `/api/agent/library/items/${item.id}/content`,
+    };
+  }
+  const content = (await readBlob(item.currentStorageKey)).toString("utf8");
+  return {
+    found: true,
+    oversize: false,
+    projectId,
+    itemId: item.id,
+    filename: item.filename,
+    currentVersion: item.currentVersion,
+    size: item.size,
+    content,
+  };
+}
+
 function extractInlineCodeTokens(markdown: string): string[] {
   const seen = new Set<string>();
   const re = /`([^`\n]{2,80})`/g;

@@ -4,7 +4,7 @@ import { createUser } from "@/lib/user";
 import { createTeam, joinTeam } from "@/lib/team";
 import { createProject } from "@/lib/project";
 import { db } from "@/db";
-import { messages } from "@/db/schema";
+import { messages, projects } from "@/db/schema";
 import {
   countPersonalConversations,
   deleteAllPersonalConversations,
@@ -25,6 +25,7 @@ import {
   recentMessagesForModel,
   renamePersonalConversation,
   resolvePersonalConversation,
+  setPersonalConversationContextProject,
   startPersonalConversation,
 } from "@/lib/agent/conversation";
 import { resetDb } from "./helpers";
@@ -492,5 +493,71 @@ describe("recentMessagesForModel", () => {
     await persistTurn(conv.id, "同一刻的问", "同一刻的答", []);
     const rows = await recentMessagesForModel(conv.id, 2);
     expect(rows.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+});
+
+describe("个人会话持久化项目归属（contextProjectId）", () => {
+  beforeEach(resetDb);
+
+  it("支持新建绑定、切换绑定、解绑为未指定项目，且归档项目仍带回项目名", async () => {
+    const { student, owner, team, project } = await scene();
+    const projectB = await createProject(owner.id, team.id, { name: "荆州补给" });
+
+    const created = await startPersonalConversation(student.id, project.id);
+    expect(created.contextProjectId).toBe(project.id);
+    expect(created.contextProjectName).toBe("赤壁演习");
+
+    // 持久化落库后列表查询通过 leftJoin 带回名称
+    const listed1 = await listPersonalConversations(student.id);
+    expect(listed1[0].contextProjectId).toBe(project.id);
+    expect(listed1[0].contextProjectName).toBe("赤壁演习");
+
+    // 切换到另一个项目
+    const switched = await setPersonalConversationContextProject(
+      student.id,
+      created.id,
+      projectB.id,
+    );
+    expect(switched?.contextProjectId).toBe(projectB.id);
+    expect(switched?.contextProjectName).toBe("荆州补给");
+
+    // 即使项目已归档，leftJoin 仍能正常返回归属项目名
+    await db.update(projects).set({ status: "archived" }).where(eq(projects.id, projectB.id));
+    const listedArchived = await listPersonalConversations(student.id);
+    expect(listedArchived[0].contextProjectId).toBe(projectB.id);
+    expect(listedArchived[0].contextProjectName).toBe("荆州补给");
+
+    // 设为未指定项目
+    const unbound = await setPersonalConversationContextProject(student.id, created.id, null);
+    expect(unbound?.contextProjectId).toBeNull();
+    expect(unbound?.contextProjectName).toBeNull();
+  });
+
+  it("越权绑定无权访问的项目会被拒绝（新建与修改均拦截）", async () => {
+    const { outsider, project } = await scene();
+    await expect(startPersonalConversation(outsider.id, project.id)).rejects.toThrow(
+      "项目不存在或无权访问",
+    );
+
+    const mine = await startPersonalConversation(outsider.id);
+    await expect(
+      setPersonalConversationContextProject(outsider.id, mine.id, project.id),
+    ).rejects.toThrow("项目不存在或无权访问");
+    expect((await getPersonalConversation(outsider.id, mine.id))?.contextProjectId).toBeNull();
+  });
+
+  it("关联项目被删除时触发 onDelete: set null，个人会话与消息完好保留并回落为未指定项目", async () => {
+    const { student, project } = await scene();
+    const conv = await startPersonalConversation(student.id, project.id);
+    await persistTurn(conv.id, "记录一下思路", "已记录", []);
+
+    await db.delete(projects).where(eq(projects.id, project.id));
+
+    const after = await listPersonalConversations(student.id);
+    expect(after).toHaveLength(1);
+    expect(after[0].id).toBe(conv.id);
+    expect(after[0].contextProjectId).toBeNull();
+    expect(after[0].contextProjectName).toBeNull();
+    expect(await listPersonalConversationMessages(student.id, conv.id)).toHaveLength(2);
   });
 });

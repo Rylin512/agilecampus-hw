@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { authenticateBearer, unauthorized, mapAgentError } from "@/lib/agent-auth";
+import {
+  authenticateBearer,
+  authenticateBearerWithPolicy,
+  unauthorized,
+  mapAgentError,
+} from "@/lib/agent-auth";
 import { deleteAttachment, getAttachmentForDownload } from "@/lib/attachment";
 import { attachmentFileResponse } from "@/lib/file-response";
 import { AppError, ForbiddenError } from "@/lib/errors";
@@ -12,10 +17,13 @@ function parseId(raw: string) {
   return r.success ? r.data : null;
 }
 
-/** GET /api/agent/attachments/{attachmentId} — Bearer 下载任务附件。 */
+/** GET /api/agent/attachments/{attachmentId} — Bearer 下载任务附件（须带 read 权限域的令牌）。 */
 export async function GET(req: Request, ctx: Ctx) {
-  const userId = await authenticateBearer(req);
-  if (!userId) return unauthorized();
+  const policy = await authenticateBearerWithPolicy(req);
+  if (!policy) return unauthorized();
+  if (!policy.scopes.includes("read"))
+    return NextResponse.json({ error: "令牌缺少读取权限域（read）" }, { status: 403 });
+  const userId = policy.userId;
 
   const { attachmentId: raw } = await ctx.params;
   const attachmentId = parseId(raw);

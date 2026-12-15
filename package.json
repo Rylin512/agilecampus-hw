@@ -37,6 +37,7 @@
     "drizzle-orm": "^0.45.2",
     "js-sha256": "^1.1.0",
     "jszip": "^3.10.2",
+    "lxgw-wenkai-screen-webfont": "^1.7.0",
     "mammoth": "^1.13.0",
     "nanoid": "^5.1.16",
     "next": "16.2.10",

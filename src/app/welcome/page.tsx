@@ -1,27 +1,33 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { getWelcomeStats } from "@/lib/welcome";
+import { getWelcomePageData } from "@/lib/welcome";
 import { resolveUserTimeZone } from "@/lib/time-pref";
 import { WelcomeScreen } from "./welcome-screen";
+import "lxgw-wenkai-screen-webfont/style.css";
 import "./welcome.css";
 
 export default async function WelcomePage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
 
-  // 统计与钟面都要用同一个时区，否则「临近逾期」的口径会和页面的「今天」打架
+  // 统计、活跃度热力图与钟面统一使用用户偏好时区，口径完全一致
   const tz = await resolveUserTimeZone(session.user.id);
-  const s = await getWelcomeStats(session.user.id, tz);
+  const data = await getWelcomePageData(session.user.id, tz);
 
   return (
     <WelcomeScreen
       username={session.user.name ?? ""}
       timeZone={tz}
-      overdue={s.overdue}
-      dueToday={s.dueToday}
-      dueThisWeek={s.dueThisWeek}
-      doing={s.doing}
-      plannedToday={s.plannedToday}
+      overdue={data.stats.overdue}
+      dueToday={data.stats.dueToday}
+      dueThisWeek={data.stats.dueThisWeek}
+      doing={data.stats.doing}
+      plannedToday={data.stats.plannedToday}
+      heatmap={data.heatmap}
+      focusTasks={data.focusTasks}
+      activeProjects={data.activeProjects}
+      pendingProposalsCount={data.pendingProposalsCount}
+      pendingApprovalsCount={data.pendingApprovalsCount}
     />
   );
 }

@@ -230,7 +230,7 @@ function UnreadBadge({ count }: { count: number }) {
   );
 }
 
-// 附件条：点击文件名/缩略图在线预览（弹窗内可预览图片/PDF/音视频/文本），⬇ 单独下载
+// 附件条：点击文件名/缩略图在线预览（弹窗内可预览图片/PDF/音视频/文本），下载图标单独下载
 function AttachmentLink({
   att,
   mine,
@@ -283,11 +283,24 @@ function AttachmentLink({
         <a
           href={url}
           download={att.filename}
-          className={`ml-auto shrink-0 px-1 hover:underline ${mine ? "text-white/70" : "text-ink-faint"}`}
+          className={`ml-auto inline-flex shrink-0 px-1 hover:underline ${mine ? "text-white/70" : "text-ink-faint"}`}
           aria-label={`下载 ${att.filename}`}
           title="下载"
         >
-          ⬇
+          <svg
+            viewBox="0 0 24 24"
+            className="h-3.5 w-3.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" x2="12" y1="15" y2="3" />
+          </svg>
         </a>
       </div>
       {previewing && (
@@ -1958,9 +1971,20 @@ export function MessagesClient({
         <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
           <span
             aria-hidden
-            className="grid h-7 w-7 place-items-center rounded-full bg-primary-soft text-sm"
+            className="grid h-7 w-7 place-items-center rounded-full bg-primary-soft text-primary"
           >
-            💬
+            <svg
+              viewBox="0 0 24 24"
+              className="h-4 w-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.9 8.9 0 0 1-3.8-.9L3 21l1.9-5.4a8.5 8.5 0 1 1 16.1-4.1Z" />
+            </svg>
           </span>
           <span className="text-sm font-semibold text-ink">消息</span>
           {modeToggle && <div className="ml-auto flex items-center gap-1">{modeToggle}</div>}
@@ -2151,9 +2175,23 @@ export function MessagesClient({
               >
                 <span
                   aria-hidden
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-soft text-base"
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-soft text-primary"
                 >
-                  👥
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-5 w-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                  </svg>
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-ink">群聊邀请</span>
@@ -2208,9 +2246,21 @@ export function MessagesClient({
                 >
                   <span
                     aria-hidden
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-soft text-base"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-soft text-primary"
                   >
-                    🔔
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-5 w-5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden
+                    >
+                      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                    </svg>
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-ink">系统消息</span>
@@ -2753,9 +2803,21 @@ export function MessagesClient({
                 </button>
                 <span
                   aria-hidden
-                  className="grid h-8 w-8 place-items-center rounded-full bg-primary-soft text-base"
+                  className="grid h-8 w-8 place-items-center rounded-full bg-primary-soft text-primary"
                 >
-                  🔔
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                  </svg>
                 </span>
                 <span className="min-w-0 truncate text-sm font-semibold text-ink">系统消息</span>
                 <span className="chat-head-hint ml-auto text-xs text-ink-faint">
@@ -2802,8 +2864,19 @@ export function MessagesClient({
           ) : (
             <div className="message-empty grid flex-1 place-items-center text-sm text-ink-faint">
               <div className="message-empty-card">
-                <span className="message-empty-icon" aria-hidden>
-                  💬
+                <span className="message-empty-icon text-primary" aria-hidden>
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-8 w-8"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.9 8.9 0 0 1-3.8-.9L3 21l1.9-5.4a8.5 8.5 0 1 1 16.1-4.1Z" />
+                  </svg>
                 </span>
                 <p className="message-empty-title">选择一段对话</p>
                 <p className="message-empty-sub">或搜索用户名，开始新的聊天</p>

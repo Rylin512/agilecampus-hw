@@ -16,12 +16,13 @@ import {
 } from "react";
 import { AgentChat, type ChatMessage } from "@/components/agent-chat";
 import { AssistantConversations } from "@/components/assistant-conversations";
-import { AssistantBoards } from "@/components/assistant-boards";
+import { AssistantFilesPopoverPanel } from "@/components/assistant-boards";
 import {
   ASSISTANT_CONVERSATION_COOKIE,
   ASSISTANT_COOKIE_MAX_AGE,
   ASSISTANT_RESET_EVENT,
   type AssistantConversationSummary,
+  type GeneratedFileEntry,
 } from "@/lib/agent/assistant-panel-shared";
 import { projectIdFromPathname } from "@/lib/project-path";
 import {
@@ -34,30 +35,18 @@ import { setRightPanelOpen } from "@/components/right-panel-push";
 import { RightPanelResizeHandle } from "@/components/right-panel-width";
 
 /**
- * 主界面右侧的 AI 助手面板。
+ * 主界面右侧的 AI 助手面板（极简 2 层顶栏 + 互斥浮层收纳 + 按项目持久化归类）。
  *
- * 布局口径（用户确认）：**桌面端挤压内容** —— 面板常驻右列，正文与顶栏一起变窄；
- * **移动端覆盖** —— 全屏面板 + 遮罩。
+ * 布局口径：**桌面端挤压内容**（面板常驻右列，正文与顶栏一起变窄）；
+ * **移动端覆盖**（全屏面板 + 遮罩）；**整页模式**通过 Portal 复用同一份 `panelBody`。
  *
- * 四个容易踩的点：
- * 1. 面板必须是 `<header>` 的**兄弟**：顶栏带 backdrop-blur，会成为 fixed 后代的包含块，
- *    抽屉放进去就不再相对视口定位（顶栏的「设置」弹窗因此 portal 到 body）。
- * 2. 右侧挤压宽度由 **RightPanelPush** 统一加在整页外层，消息浮窗共用同一层；
- *    不能加在 `mx-auto max-w-5xl` 的内容盒上 —— 加在内容盒里会让正文在剩余区域里
- *    不居中，顶栏右侧按钮也会被抽屉盖住。宽度统一走 `--right-panel-width`
- *    （见 right-panel-width.tsx），抽屉与挤压层读同一个变量，拖动时不会不同步。
- * 3. 抽屉**常驻挂载**，收起时移出视口（translate + inert）。若按需卸载，`AgentChat` 的
- *    `useState(initialMessages)` 会在下次打开时重新播种，这段时间里发的消息就丢了。
- * 4. `viewKey` 只在**显式切换/新建/删除当前会话/重置**时递增，用来重新播种 `AgentChat`。
- *    发送时后端替「还没有会话」的用户懒建一条，这种情况**不能**递增 —— 否则刚发出去的消息
- *    连同输入框会一起被 remount 掉。
- *
- * 当前项目从 pathname 推：服务端 layout 拿不到路由，客户端 `usePathname()` 可以。
- * 会话列表放在正常文档流里：抽屉带 transform，宇宙主题还有 backdrop-filter，
- * 面板内不能用 absolute/fixed 弹层。
+ * 浮层定位：2 层顶栏外层为 `relative` 容器，历史对话与生成文件浮层使用
+ * `absolute inset-x-0 top-full z-30` 悬浮覆盖在聊天区上方，不挤压文档流，
+ * 同时规避抽屉 `transform` / `backdrop-filter` / `overflow: hidden` 带来的 fixed 定位偏移与裁切。
  */
 
 export type AssistantMode = "drawer" | "page";
+type AssistantPopover = "history" | "files" | null;
 
 type AssistantUi = {
   mode: AssistantMode;
@@ -156,7 +145,7 @@ export function AssistantShell({
   initialActiveId: string | null;
   /** 当前会话最近 200 条消息的一次性种子；之后由 AgentChat 自己维护 */
   initialMessages: ChatMessage[];
-  /** 我参与中的项目，供面板里的「焦点项目」下拉选择（服务端只传 id 与名字） */
+  /** 我参与中的项目，供面板里的「项目上下文」下拉选择（服务端只传 id 与名字） */
   projects: Array<{ id: string; name: string }>;
   children: ReactNode;
 }) {
@@ -170,13 +159,7 @@ export function AssistantShell({
   const router = useRouter();
   const pathname = usePathname();
   const pathProjectId = projectIdFromPathname(pathname);
-  /**
-   * 手动选的项目。它只是「这一轮想聊哪个项目」，不是会话属性（personal 会话在库里不允许挂项目），
-   * 所以切会话不重置；没手动选过就仍跟随当前页面路径，保持「在项目页自动带入」的体验。
-   */
-  const [manualProjectId, setManualProjectId] = useState<string | null>(null);
-  const focusProjectId = manualProjectId ?? pathProjectId;
-  const focusProjectName = projects.find((p) => p.id === focusProjectId)?.name ?? null;
+
   const drawerVisible = mode === "drawer" && open && pathname !== "/assistant";
   const isPageActive = mode === "page" && pathname === "/assistant" && pageSlotEl !== null;
 
@@ -186,7 +169,7 @@ export function AssistantShell({
     if (pathname !== "/assistant") returnPathRef.current = pathname;
   }, [pathname]);
 
-  // drawer 模式下落在 /assistant：弹回上一页并打开右侧浮窗（与 MessagesPanelShell 口径一致）
+  // drawer 模式下落在 /assistant：弹回上一页并打开右侧浮窗
   useEffect(() => {
     if (mode !== "drawer" || pathname !== "/assistant") return;
     const t = setTimeout(() => {
@@ -199,10 +182,7 @@ export function AssistantShell({
   const registerPageSlot = useCallback((el: HTMLDivElement | null) => {
     setPageSlotEl(el);
   }, []);
-  /**
-   * 页面按钮（如日程表「AI 排期」）带进来的自动提问：打开面板并让 AgentChat 发一次。
-   * nonce 递增保证同一句话只发一次；发完由 AgentChat 回调清空，切会话重挂载也不会重发。
-   */
+
   const [autoPrompt, setAutoPrompt] = useState<{ text: string; nonce: number } | null>(null);
   const autoPromptSeq = useRef(0);
 
@@ -213,23 +193,127 @@ export function AssistantShell({
   /** AgentChat 里有请求在飞（发送/删除）——此时禁止切会话 */
   const [sessionBusy, setSessionBusy] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [bindingProject, setBindingProject] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  /** 「按标签查历史」点中的消息：切到会话后由 AgentChat 滚动定位 */
+  /** 空态（尚未落库任何会话）时的草稿项目绑定：undefined 表示跟随当前页面路径 */
+  const [draftProjectId, setDraftProjectId] = useState<string | null | undefined>(undefined);
+  /** 互斥浮层：历史对话 / 生成文件 */
+  const [activePopover, setActivePopover] = useState<AssistantPopover>(null);
+  const headerWrapRef = useRef<HTMLDivElement | null>(null);
+
+  /** 「按标签查历史」或「生成文件」点中的消息：切到会话后由 AgentChat 滚动定位 */
   const [focusMessage, setFocusMessage] = useState<
     { messageId: string; nonce: number } | null
   >(null);
   const focusNonce = useRef(0);
-  /** 切换请求的递增序号：慢响应回来时若已过期就丢弃 */
   const switchSeq = useRef(0);
-  /** 当前 AgentChat 的 viewKey；用来丢弃「重置前发出的请求」晚到的落库回调 */
   const viewKeyRef = useRef(viewKey);
-  /** 「生成文件」统计的刷新信号：助手每生成一批文件就 +1，顶部数量实时更新 */
+
+  /** 「生成文件」列表与角标计数 */
   const [filesVersion, setFilesVersion] = useState(0);
+  const [generatedFiles, setGeneratedFiles] = useState<GeneratedFileEntry[] | null>(null);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [filesError, setFilesError] = useState<string | null>(null);
+
   useEffect(() => {
     viewKeyRef.current = viewKey;
   }, [viewKey]);
 
-  // Escape 收起（只在浮窗打开时挂监听）
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === activeId) ?? null,
+    [conversations, activeId],
+  );
+  const activeTitle = activeConversation?.title ?? "新对话";
+
+  // 已落库会话读取其持久化的 contextProjectId；空态尚未建会话时取草稿或当前页面项目
+  const focusProjectId = activeConversation
+    ? activeConversation.contextProjectId
+    : draftProjectId !== undefined
+      ? draftProjectId
+      : pathProjectId;
+
+  const focusProjectName = useMemo(() => {
+    if (!focusProjectId) return null;
+    if (
+      activeConversation?.contextProjectId === focusProjectId &&
+      activeConversation.contextProjectName
+    ) {
+      return activeConversation.contextProjectName;
+    }
+    return projects.find((p) => p.id === focusProjectId)?.name ?? null;
+  }, [focusProjectId, activeConversation, projects]);
+
+  // 静默刷新「生成文件」数量角标（挂载时 + 助手生成文件后）
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch("/api/chat/files");
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled && Array.isArray(data.files)) setGeneratedFiles(data.files);
+      } catch {
+        // 静默失败，打开浮层时会再拉并提示错误
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [filesVersion]);
+
+  async function refreshGeneratedFiles() {
+    setFilesLoading(true);
+    setFilesError(null);
+    try {
+      const res = await fetch("/api/chat/files");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFilesError(data.error ?? "加载文件失败");
+        return;
+      }
+      if (Array.isArray(data.files)) setGeneratedFiles(data.files);
+    } catch {
+      setFilesError("网络异常，请重试");
+    } finally {
+      setFilesLoading(false);
+    }
+  }
+
+  // 点击浮层外部自动关闭（放行 portal 挂载的右键菜单 [role="menu"]）
+  useEffect(() => {
+    if (!activePopover) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target;
+      if (!(target instanceof Node)) return;
+      if (headerWrapRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest('[role="menu"]')) return;
+      setActivePopover(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [activePopover]);
+
+  // 按 Escape：优先关闭已打开浮层并阻止冒泡，严禁误关整个右侧抽屉
+  useEffect(() => {
+    if (!activePopover) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // 如果焦点在浮层内的输入框（如重命名 / 分类编辑），交给输入框自己先处理 Escape
+      const activeEl = document.activeElement;
+      if (
+        activeEl instanceof HTMLInputElement &&
+        headerWrapRef.current?.contains(activeEl)
+      ) {
+        return;
+      }
+      e.stopPropagation();
+      setActivePopover(null);
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [activePopover]);
+
+  // 浮层未打开时，Escape 收起右侧抽屉
   useEffect(() => {
     if (!drawerVisible) return;
     const onKey = (e: KeyboardEvent) => {
@@ -239,8 +323,7 @@ export function AssistantShell({
     return () => document.removeEventListener("keydown", onKey);
   }, [drawerVisible]);
 
-  // 移动端是覆盖式抽屉：锁住背景滚动；桌面端是并排布局，页面仍需能滚。
-  // 记住原值再恢复，别把别的代码写的 overflow 覆盖掉。
+  // 移动端覆盖式抽屉锁背景滚动
   useEffect(() => {
     if (!drawerVisible) return;
     const mq = window.matchMedia("(max-width: 1023px)");
@@ -256,8 +339,7 @@ export function AssistantShell({
     };
   }, [drawerVisible]);
 
-  // 设置页重置聊天记录后，面板（常驻挂载）靠这个事件跟着清空 ——
-  // layout 的服务端 props 变了不会重新播种已有 useState。
+  // 设置页重置聊天记录后清空本地状态
   useEffect(() => {
     const onReset = () => {
       switchSeq.current += 1;
@@ -268,32 +350,33 @@ export function AssistantShell({
       setSessionBusy(false);
       setSwitching(false);
       setSwitchError(null);
+      setActivePopover(null);
+      setDraftProjectId(undefined);
       rememberConversation(null);
     };
     window.addEventListener(ASSISTANT_RESET_EVENT, onReset);
     return () => window.removeEventListener(ASSISTANT_RESET_EVENT, onReset);
   }, []);
 
-  // —— 与消息浮窗互斥（不共存，见 lib/right-panels.ts）：我开你收，你开我收 ——
+  // 与消息浮窗互斥
   useEffect(() => {
     if (drawerVisible) window.dispatchEvent(new Event(ASSISTANT_PANEL_OPEN_EVENT));
   }, [drawerVisible]);
 
-  // 正文挤压宽度交给 RightPanelPush 统一算：两个面板互斥，切换时宽度不变，
-  // 不会出现「外层刚开始撑、内层还没收」的错帧抖动。
-  // 用 layout effect：在抽屉 transform 的首帧绘制前同步挤压层，
-  // 否则 push 会晚一帧启动，看起来就是「抽屉先动、正文滞后」。
   useLayoutEffect(() => {
     setRightPanelOpen("assistant", drawerVisible);
   }, [drawerVisible]);
   useLayoutEffect(() => () => setRightPanelOpen("assistant", false), []);
   useEffect(() => {
-    const close = () => setOpen(false);
+    const close = () => {
+      setActivePopover(null);
+      setOpen(false);
+    };
     window.addEventListener(MESSAGES_PANEL_OPEN_EVENT, close);
     return () => window.removeEventListener(MESSAGES_PANEL_OPEN_EVENT, close);
   }, []);
 
-  // 页面里「带着一句话」唤起助手：开面板或跳整页，这句话在对话里显示为提示（不代发，见 lib/right-panels.ts）
+  // 页面里「带着一句话」唤起助手
   useEffect(() => {
     const onPrompt = (event: Event) => {
       const detail = (event as CustomEvent<AssistantPromptDetail>).detail;
@@ -311,7 +394,6 @@ export function AssistantShell({
     return () => window.removeEventListener(ASSISTANT_PROMPT_EVENT, onPrompt);
   }, [mode, router]);
 
-  /** 把一条会话的内容装进 AgentChat（只由显式切换/新建/删除当前会话调用） */
   function applyConversation(id: string, messages: ChatMessage[]) {
     setSeedMessages(messages);
     setActiveId(id);
@@ -320,6 +402,7 @@ export function AssistantShell({
   }
 
   async function selectConversation(id: string) {
+    setActivePopover(null);
     if (sessionBusy || switching || id === activeId) return;
     const seq = ++switchSeq.current;
     setSwitching(true);
@@ -342,8 +425,9 @@ export function AssistantShell({
     }
   }
 
-  /** 标签检索点选一条历史消息：切到它所在会话，并让 AgentChat 滚过去高亮 */
+  /** 标签检索或生成文件点选一条历史消息：关闭浮层、切会话并滚动高亮 */
   function openTaggedMessage(conversationId: string, messageId: string) {
+    setActivePopover(null);
     focusNonce.current += 1;
     setFocusMessage({ messageId, nonce: focusNonce.current });
     if (conversationId !== activeId) void selectConversation(conversationId);
@@ -351,18 +435,23 @@ export function AssistantShell({
 
   async function createConversation() {
     if (sessionBusy || switching) return;
+    setActivePopover(null);
     const seq = ++switchSeq.current;
     setSwitching(true);
     setSwitchError(null);
+    const initialContextProjectId = focusProjectId ?? null;
     try {
-      const res = await fetch("/api/chat/conversations", { method: "POST" });
+      const res = await fetch("/api/chat/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contextProjectId: initialContextProjectId }),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? "新建对话失败");
       if (seq !== switchSeq.current) return;
 
       const conv = data.conversation as AssistantConversationSummary;
       setConversations((prev) => upsertConversation(prev, conv));
-      // 后端可能复用了当前这条空会话：此时保持现场（包括还没发出的输入）
       if (conv.id !== activeId) {
         applyConversation(conv.id, []);
       } else {
@@ -377,17 +466,54 @@ export function AssistantShell({
     }
   }
 
-  /**
-   * 发送后后端返回会话信息；懒建的会话在这里进列表，但**不动** viewKey。
-   *
-   * `sourceView` 是发起这一轮时 AgentChat 的 viewKey：设置页重置会递增 viewKey 并清空列表，
-   * 若这时旧请求晚到成功回调，不能把已删的会话又「复活」进列表。
-   */
+  /** 持久化修改某条会话的项目归属（null = 未指定项目） */
+  async function bindConversationProject(
+    id: string,
+    projectId: string | null,
+  ): Promise<string | null> {
+    setBindingProject(true);
+    setSwitchError(null);
+    try {
+      const res = await fetch(`/api/chat/conversations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contextProjectId: projectId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data.error ?? "更新项目归属失败";
+        setSwitchError(msg);
+        return msg;
+      }
+      if (data.conversation) {
+        setConversations((prev) => upsertConversation(prev, data.conversation));
+      }
+      return null;
+    } catch {
+      const msg = "网络异常，请重试";
+      setSwitchError(msg);
+      return msg;
+    } finally {
+      setBindingProject(false);
+    }
+  }
+
+  function handleProjectSelectChange(rawValue: string) {
+    const nextProjectId = rawValue || null;
+    if (activeId) {
+      void bindConversationProject(activeId, nextProjectId);
+    } else {
+      setDraftProjectId(nextProjectId);
+    }
+  }
+
   function handleTurnPersisted(
     info: {
       conversationId: string;
       conversationTitle: string | null;
       conversationCategory: string | null;
+      conversationContextProjectId: string | null;
+      conversationContextProjectName: string | null;
       conversationCreatedAt: string;
       lastMessageAt: string;
     },
@@ -399,6 +525,8 @@ export function AssistantShell({
         id: info.conversationId,
         title: info.conversationTitle,
         category: info.conversationCategory,
+        contextProjectId: info.conversationContextProjectId,
+        contextProjectName: info.conversationContextProjectName,
         createdAt: info.conversationCreatedAt,
         lastMessageAt: info.lastMessageAt,
       }),
@@ -422,7 +550,6 @@ export function AssistantShell({
     );
   }
 
-  /** 手动改分类（null = 未分类）；只改这一条的摘要，不重排列表之外的东西 */
   async function categorizeConversation(
     id: string,
     category: string | null,
@@ -444,7 +571,6 @@ export function AssistantShell({
     }
   }
 
-  /** 自动归类所有未分类会话；服务端返回最新列表，整表替换 */
   async function autoCategorizeConversations(): Promise<string | null> {
     try {
       const res = await fetch("/api/chat/conversations/categorize", { method: "POST" });
@@ -477,7 +603,6 @@ export function AssistantShell({
     }
   }
 
-  /** 确认弹窗在列表组件里（它知道标题）；这里只负责请求与切到相邻会话 */
   async function deleteConversation(id: string) {
     if (sessionBusy || switching) return;
     const seq = ++switchSeq.current;
@@ -494,7 +619,6 @@ export function AssistantShell({
       const remaining = sortConversations(conversations.filter((c) => c.id !== id));
       setConversations(remaining);
 
-      // 删的不是当前会话：列表更新即可，别的都不动
       if (id !== activeId) return;
 
       const next = remaining[0];
@@ -506,7 +630,6 @@ export function AssistantShell({
         return;
       }
 
-      // 优先切到最近用过的下一条；取不到就退回空态，至少别显示已删的内容
       const nextRes = await fetch(`/api/chat/conversations/${next.id}`);
       const nextData = await nextRes.json().catch(() => ({}));
       if (seq !== switchSeq.current) return;
@@ -529,13 +652,6 @@ export function AssistantShell({
     }
   }
 
-  /**
-   * 抽屉正文单独 memo：开合抽屉只换位置与 inert，面板里的内容一个字都没变。
-   * 若跟着外壳一起重渲染，上百条历史消息（含 Markdown 解析）会在每次开合时整棵重算，
-   * 首帧被渲染任务占住，300ms 的滑入动画立刻掉帧。
-   * 依赖列出正文与各回调实际读的状态；`open` 刻意不在其中 —— 它只影响抽屉位置。
-   */
-  /** 模式切换时同步当前会话最新消息，避免切容器重新挂载丢掉本轮刚发的对话 */
   async function syncActiveConversation() {
     if (!activeId || sessionBusy) return;
     const seq = ++switchSeq.current;
@@ -548,7 +664,7 @@ export function AssistantShell({
       }
       applyConversation(activeId, Array.isArray(data.messages) ? data.messages : []);
     } catch {
-      // 同步失败静默，保留已有种子
+      // 静默
     }
   }
 
@@ -562,6 +678,7 @@ export function AssistantShell({
 
   function switchMode() {
     if (sessionBusy) return;
+    setActivePopover(null);
     void syncActiveConversation();
     if (mode === "drawer") {
       persistAssistantMode("page");
@@ -573,42 +690,241 @@ export function AssistantShell({
     }
   }
 
+  function toggleFilesPopover() {
+    if (activePopover === "files") {
+      setActivePopover(null);
+      return;
+    }
+    setActivePopover("files");
+    void refreshGeneratedFiles();
+  }
+
+  const archivedBoundProject = useMemo(() => {
+    if (!focusProjectId) return null;
+    if (projects.some((p) => p.id === focusProjectId)) return null;
+    return {
+      id: focusProjectId,
+      name: focusProjectName ?? "已归档项目",
+    };
+  }, [focusProjectId, focusProjectName, projects]);
+
+  const filesCount = generatedFiles?.length ?? 0;
+
   const panelBody = useMemo(
     () => (
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 lg:px-5">
-        <AssistantConversations
-          conversations={conversations}
-          activeId={activeId}
-          busy={sessionBusy || switching}
-          onSelect={(id) => void selectConversation(id)}
-          onNew={() => void createConversation()}
-          onRename={renameConversation}
-          onDelete={(id) => void deleteConversation(id)}
-          onCategorize={categorizeConversation}
-          onAutoCategorize={autoCategorizeConversations}
-        />
-        <AssistantBoards
-          busy={sessionBusy || switching}
-          onOpenMessage={openTaggedMessage}
-          filesVersion={filesVersion}
-        />
-        {switchError && <p className="shrink-0 text-sm text-high">{switchError}</p>}
-        {/* 焦点项目：只影响这一轮带不带项目上下文，不是会话属性 */}
-        {projects.length > 0 && (
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3.5 lg:px-4">
+        {/* 2 层极简顶栏 + 互斥浮层定位锚点（relative 容器，浮层向下覆盖聊天区不挤压） */}
+        <div ref={headerWrapRef} className="assistant-header-wrap relative shrink-0">
+          {/* 第 1 层（~44px）：历史对话下拉 + 新建对话 | 生成文件角标 + 切换整页 + 关闭 × */}
+          <div
+            className="assistant-topbar flex h-11 items-center justify-between gap-2"
+            data-tutorial="assistant-conversations"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setActivePopover((prev) => (prev === "history" ? null : "history"))
+                }
+                aria-expanded={activePopover === "history"}
+                aria-controls="assistant-conversation-list"
+                className={`assistant-history-trigger flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium text-ink transition-colors ${
+                  activePopover === "history" ? "assistant-trigger-open" : ""
+                }`}
+                title={`切换历史对话（当前：${activeTitle}）`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5 shrink-0 text-ink-soft"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <path d="M21 12a8.5 8.5 0 0 1-12.5 7.5L3 21l1.6-4.7A8.5 8.5 0 1 1 21 12Z" />
+                </svg>
+                <span className="truncate">{activeTitle}</span>
+                <svg
+                  viewBox="0 0 24 24"
+                  className={`h-3.5 w-3.5 shrink-0 text-ink-faint transition-transform ${
+                    activePopover === "history" ? "rotate-180" : ""
+                  }`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void createConversation()}
+                disabled={sessionBusy || switching}
+                data-tutorial="assistant-new"
+                aria-label="新建对话"
+                title="新建对话"
+                className="assistant-icon-btn grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-soft transition-colors disabled:opacity-50"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleFilesPopover}
+                aria-expanded={activePopover === "files"}
+                aria-controls="assistant-file-board"
+                aria-label={filesCount > 0 ? `生成文件（${filesCount} 个）` : "生成文件"}
+                title={filesCount > 0 ? `生成文件（${filesCount} 个）` : "生成文件"}
+                className={`assistant-icon-btn relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-soft transition-colors ${
+                  activePopover === "files" ? "assistant-trigger-open text-primary" : ""
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+                  <path d="M14 3v5h5M9 13h6M9 17h6" />
+                </svg>
+                {filesCount > 0 && (
+                  <span className="assistant-files-badge pointer-events-none absolute -right-0.5 -top-0.5 grid min-w-[1rem] place-items-center rounded-full px-1 text-[10px] font-semibold leading-4">
+                    {filesCount > 99 ? "99+" : filesCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={sessionBusy}
+                onClick={switchMode}
+                data-tutorial="assistant-mode-toggle"
+                aria-label={isPageActive ? "切换为浮窗" : "切换为整页"}
+                title={
+                  isPageActive
+                    ? "收进右侧浮窗并固定为浮窗模式，回到进助手前的页面"
+                    : "展开为整页 AI 助手并固定为整页模式"
+                }
+                className="assistant-icon-btn inline-flex h-8 items-center gap-1 rounded-full px-2 text-xs text-ink-soft transition-colors disabled:opacity-50"
+              >
+                {isPageActive ? (
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-3.5 w-3.5 shrink-0"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                    <path d="M15 4v16" />
+                  </svg>
+                ) : (
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-3.5 w-3.5 shrink-0"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                    <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+                    <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+                    <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+                  </svg>
+                )}
+                <span className="hidden sm:inline">
+                  {isPageActive ? "浮窗" : "整页"}
+                </span>
+              </button>
+
+              {!isPageActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePopover(null);
+                    setOpen(false);
+                  }}
+                  aria-label="收起助手"
+                  title="收起助手"
+                  className="assistant-icon-btn grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-faint transition-colors hover:text-ink"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    aria-hidden
+                  >
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 第 2 层（~36px）：单行紧凑项目绑定条，切换即持久化归属 */}
           <label
-            className="flex shrink-0 items-center gap-2 text-xs text-ink-soft"
+            className="assistant-project-bar flex h-9 items-center gap-2 text-xs text-ink-soft"
             data-tutorial="assistant-project-context"
           >
-            <span className="shrink-0">项目上下文</span>
-            <select
-              value={manualProjectId ?? ""}
-              onChange={(e) => setManualProjectId(e.target.value || null)}
-              aria-label="选择项目的上下文"
-              className="ac-field min-w-0 flex-1 py-1 text-xs"
+            <svg
+              viewBox="0 0 24 24"
+              className="h-3.5 w-3.5 shrink-0 text-ink-faint"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
             >
-              <option value="">
-                {pathProjectId ? "（不指定，跟随当前页面）" : "（不指定项目）"}
-              </option>
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+            </svg>
+            <span className="shrink-0 text-ink-faint">项目上下文</span>
+            <select
+              value={focusProjectId ?? ""}
+              onChange={(e) => handleProjectSelectChange(e.target.value)}
+              disabled={sessionBusy || switching || bindingProject}
+              aria-label="选择项目的上下文"
+              className="assistant-project-select ac-field h-7 min-w-0 flex-1 py-0 text-xs disabled:opacity-60"
+            >
+              <option value="">未指定项目</option>
+              {archivedBoundProject && (
+                <option value={archivedBoundProject.id}>
+                  {archivedBoundProject.name}（已归档）
+                </option>
+              )}
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -616,7 +932,43 @@ export function AssistantShell({
               ))}
             </select>
           </label>
-        )}
+
+          {/* 互斥浮层：悬浮覆盖聊天区顶部，不挤压文档流 */}
+          {activePopover && (
+            <div
+              role="dialog"
+              aria-label={activePopover === "history" ? "历史对话" : "生成文件"}
+              className="assistant-popover absolute inset-x-0 top-full z-30 mt-1.5 max-h-[60vh] overflow-y-auto rounded-2xl p-2 [scrollbar-gutter:stable]"
+            >
+              {activePopover === "history" ? (
+                <AssistantConversations
+                  conversations={conversations}
+                  projects={projects}
+                  activeId={activeId}
+                  busy={sessionBusy || switching}
+                  onSelect={(id) => void selectConversation(id)}
+                  onOpenMessage={openTaggedMessage}
+                  onRename={renameConversation}
+                  onDelete={(id) => void deleteConversation(id)}
+                  onCategorize={categorizeConversation}
+                  onAutoCategorize={autoCategorizeConversations}
+                  onUnbindProject={(id) => bindConversationProject(id, null)}
+                />
+              ) : (
+                <AssistantFilesPopoverPanel
+                  files={generatedFiles}
+                  loading={filesLoading}
+                  error={filesError}
+                  busy={sessionBusy || switching}
+                  onOpenMessage={openTaggedMessage}
+                />
+              )}
+            </div>
+          )}
+        </div>
+
+        {switchError && <p className="shrink-0 text-xs text-high">{switchError}</p>}
+
         <div className="min-h-0 flex-1">
           <AgentChat
             key={viewKey}
@@ -625,6 +977,7 @@ export function AssistantShell({
             conversationId={activeId ?? undefined}
             initialMessages={seedMessages}
             disabled={switching}
+            hideHeader
             autoPrompt={autoPrompt ?? undefined}
             onAutoPromptDone={() => setAutoPrompt(null)}
             onBusyChange={setSessionBusy}
@@ -632,108 +985,44 @@ export function AssistantShell({
             onTurnDeleted={handleTurnDeleted}
             onFilesGenerated={() => setFilesVersion((v) => v + 1)}
             focusMessage={focusMessage ?? undefined}
+            title="AI 助手"
             subtitle={
               focusProjectName
-                ? `只属于你的对话 · 已带入「${focusProjectName}」`
-                : focusProjectId
-                  ? "只属于你的对话 · 已带入当前项目"
-                  : "只属于你的对话"
+                ? `只属于你的对话 · 已归属「${focusProjectName}」`
+                : "只属于你的对话"
             }
-            emptyHint="问我手上任意项目的事。在上方选一个项目，或在项目页面里打开，我会自动带上它的动态、留言与任务。"
+            emptyHint="问我手上任意项目的事。在上方选定项目后，当前对话会持久化归属到该项目，并自动带上它的动态、留言与任务。"
             placeholder="问点什么，或交代一句让我记住…"
-            actions={
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={sessionBusy}
-                  onClick={switchMode}
-                  data-tutorial="assistant-mode-toggle"
-                  className="ac-btn-ghost inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs disabled:opacity-50"
-                  title={
-                    isPageActive
-                      ? "收进右侧浮窗并固定为浮窗模式，回到进助手前的页面"
-                      : "展开为整页 AI 助手并固定为整页模式"
-                  }
-                >
-                  {isPageActive ? (
-                    <svg
-                      viewBox="0 0 24 24"
-                      className="h-3.5 w-3.5"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden
-                    >
-                      <rect x="3" y="4" width="18" height="16" rx="2" />
-                      <path d="M15 4v16" />
-                    </svg>
-                  ) : (
-                    <svg
-                      viewBox="0 0 24 24"
-                      className="h-3.5 w-3.5"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden
-                    >
-                      <path d="M8 3H5a2 2 0 0 0-2 2v3" />
-                      <path d="M16 3h3a2 2 0 0 1 2 2v3" />
-                      <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
-                      <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
-                    </svg>
-                  )}
-                  {isPageActive ? "切换为浮窗" : "切换为整页"}
-                </button>
-                {!isPageActive && (
-                  <button
-                    type="button"
-                    onClick={() => setOpen(false)}
-                    aria-label="收起助手"
-                    title="收起助手"
-                    className="grid h-8 w-8 place-items-center rounded-field text-ink-faint transition-colors hover:bg-sunken hover:text-ink"
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      className="h-4 w-4"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      aria-hidden
-                    >
-                      <path d="M6 6l12 12M18 6L6 18" />
-                    </svg>
-                  </button>
-                )}
-              </div>
-            }
           />
         </div>
       </div>
     ),
-    // 正文里的回调都是普通闭包，它们读的状态已全部列在依赖里（见上方说明）
+    // 正文里的回调都是普通闭包，它们读的状态已全部列在依赖里
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       conversations,
       activeId,
+      activeTitle,
       seedMessages,
       viewKey,
       sessionBusy,
       switching,
+      bindingProject,
       switchError,
-      filesVersion,
+      activePopover,
+      generatedFiles,
+      filesLoading,
+      filesError,
+      filesCount,
       focusMessage,
       autoPrompt,
       focusProjectId,
+      focusProjectName,
+      archivedBoundProject,
       isPageActive,
       mode,
-      focusProjectName,
-      manualProjectId,
       projects,
+      draftProjectId,
       pathProjectId,
     ],
   );
@@ -751,7 +1040,10 @@ export function AssistantShell({
       {drawerVisible && (
         <div
           aria-hidden
-          onClick={() => setOpen(false)}
+          onClick={() => {
+            setActivePopover(null);
+            setOpen(false);
+          }}
           className="ac-backdrop-in fixed inset-0 z-30 bg-ink/40 backdrop-blur-sm lg:hidden"
         />
       )}

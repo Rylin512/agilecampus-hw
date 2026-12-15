@@ -12,7 +12,9 @@ import {
   ensureProjectSkillFile,
   getProjectSkillSnapshot,
   previewDistillProjectSkill,
+  readProjectSkillFileForAgent,
 } from "@/lib/library/project-skill";
+import { uploadToLibrary } from "@/lib/library/upload";
 import { decideProposal, submitProposal } from "@/lib/proposals/service";
 import { computeLineDiff } from "@/lib/text-diff";
 import { resetDb } from "./helpers";
@@ -176,5 +178,62 @@ describe("项目 Skill 资产化与群聊双写联动", () => {
     expect(diff.added).toBe(2);
     expect(diff.removed).toBe(1);
     expect(diff.unchanged).toBe(2);
+  });
+});
+
+describe("readProjectSkillFileForAgent（MCP 只读查找）", () => {
+  function streamOf(text: string) {
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(text));
+        controller.close();
+      },
+    });
+  }
+
+  it("无文件时 found:false 且不自动建文件；非项目成员拒绝", async () => {
+    const s = await makeDocScene();
+
+    const miss = await readProjectSkillFileForAgent(s.owner.id, s.project.id);
+    expect(miss).toMatchObject({ found: false, projectId: s.project.id });
+    if (miss.found) throw new Error("unreachable");
+    expect(miss.filename).toBe(buildProjectSkillFilename(s.team.name, s.project.name));
+
+    // 纯只读查找没有预建文件：之后的 ensure 仍是首次创建
+    const ensured = await ensureProjectSkillFile(s.project.id, s.owner.id);
+    expect(ensured.created).toBe(true);
+
+    await expect(readProjectSkillFileForAgent(s.outsider.id, s.project.id)).rejects.toThrow(
+      "没有该项目的访问权限",
+    );
+  });
+
+  it("有文件返回全文；大版本超限时只回下载路径、不截断正文", async () => {
+    const s = await makeDocScene();
+    const ensured = await ensureProjectSkillFile(s.project.id, s.owner.id);
+
+    const hit = await readProjectSkillFileForAgent(s.student.id, s.project.id);
+    expect(hit).toMatchObject({ found: true, oversize: false, itemId: ensured.item.id });
+    if (!hit.found || hit.oversize) throw new Error("unreachable");
+    expect(hit.content).toContain("## 项目规范");
+
+    await uploadToLibrary(
+      s.owner.id,
+      { kind: "team", teamId: s.team.id },
+      {
+        folderId: ensured.folderId,
+        filename: ensured.item.filename,
+        mimeType: "text/markdown",
+        stream: streamOf("s".repeat(600 * 1024)),
+      },
+    );
+    const big = await readProjectSkillFileForAgent(s.owner.id, s.project.id);
+    expect(big).toMatchObject({
+      found: true,
+      oversize: true,
+      itemId: ensured.item.id,
+      downloadPath: `/api/agent/library/items/${ensured.item.id}/content`,
+    });
+    expect("content" in big).toBe(false);
   });
 });

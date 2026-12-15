@@ -433,6 +433,11 @@ export const conversations = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     kind: conversationKindEnum("kind").notNull().default("project"),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    // 个人会话（kind='personal'）绑定的焦点/归属项目：可空，删除项目时回落为 NULL（不删个人聊天记录）。
+    // 与 projectId 严格解耦，不破坏 conversations_scope_chk 对「共享项目会话 vs 私有个人会话」的隔离。
+    contextProjectId: uuid("context_project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
     ownerId: uuid("owner_id").references(() => users.id, { onDelete: "cascade" }),
     createdById: uuid("created_by_id")
       .notNull()
@@ -448,6 +453,7 @@ export const conversations = pgTable(
   },
   (t) => [
     index("conversations_project_idx").on(t.projectId),
+    index("conversations_context_project_idx").on(t.contextProjectId),
     // 普通索引：每人可以有多条个人会话，不再唯一。
     index("conversations_owner_idx").on(t.ownerId),
     check(

@@ -15,6 +15,7 @@ import {
   type ProposalView,
   type SubmitProposalInput,
 } from "@/lib/proposals/types";
+import { readProjectSkillFileForAgent } from "@/lib/library/project-skill";
 import { getResourceUsageDetail } from "@/lib/resource";
 import { getTaskDetail, listProjectTasks, requireTaskWrite } from "@/lib/task";
 import { getTeamMembership } from "@/lib/team";
@@ -28,6 +29,8 @@ import {
   effectFor,
   getMcpPrompt,
   listMcpPrompts,
+  listMcpResourceTemplates,
+  projectSkillResourceUri,
   listMcpTools,
   promptMessages,
   toolNameToAction,
@@ -114,6 +117,8 @@ export type McpCaller = {
   agentLabel: string;
   /** mcp：外部 MCP 客户端；sandbox：设置页的幽灵试跑沙盒 */
   channel: "mcp" | "sandbox";
+  /** 本次请求的来源地址（供下载类动作拼绝对 downloadUrl）；沙盒无请求来源，保持为空走相对路径 */
+  origin?: string;
 };
 
 /** tools/call 参数里可选的 _meta：给提案补归属与动机 */
@@ -185,7 +190,7 @@ export async function runToolCall(
     return { kind: "proposal", proposal };
   }
 
-  return { kind: "direct", data: await def.run(caller.userId, parsed.data) };
+  return { kind: "direct", data: await def.run(caller.userId, parsed.data, { origin: caller.origin }) };
 }
 
 function toolError(message: string): CallToolResult {
@@ -629,7 +634,11 @@ export function splitInlineMeta(
 
 const SANDBOX_AGENT_LABEL = "幽灵试跑沙盒";
 
-function callerFromAuth(auth: ApiTokenPolicy, channel: McpCaller["channel"]): McpCaller {
+function callerFromAuth(
+  auth: ApiTokenPolicy,
+  channel: McpCaller["channel"],
+  origin?: string,
+): McpCaller {
   return {
     userId: auth.userId,
     policy:
@@ -638,7 +647,19 @@ function callerFromAuth(auth: ApiTokenPolicy, channel: McpCaller["channel"]): Mc
         : { executionMode: auth.executionMode, scopes: auth.scopes },
     agentLabel: channel === "sandbox" ? SANDBOX_AGENT_LABEL : `${auth.tokenName} via MCP`,
     channel,
+    ...(origin ? { origin } : {}),
   };
+}
+
+/** 下载链接用的来源地址：优先反代头（多值只取第一个），回退请求 URL 自身 */
+function mcpOrigin(req: Request): string {
+  const host =
+    req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || req.headers.get("host");
+  const url = new URL(req.url);
+  const proto =
+    req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
+    url.protocol.replace(/:$/, "");
+  return host ? `${proto}://${host}` : url.origin;
 }
 
 type RpcRequest = { id: JsonRpcId | undefined; method: string; params?: unknown };
@@ -650,6 +671,13 @@ const projectResourceUri = (projectId: string) => `agilecampus://project/${proje
 /** 只认 agilecampus://project/<uuid> 这一种；其余一律 null */
 function projectIdOfResource(uri: string): string | null {
   const match = /^agilecampus:\/\/project\/([^/?#]+)$/.exec(uri);
+  if (!match || !z.uuid().safeParse(match[1]).success) return null;
+  return match[1];
+}
+
+/** 只认 agilecampus://project/<uuid>/skill.md 这一种；其余一律 null */
+function skillProjectIdOfResource(uri: string): string | null {
+  const match = /^agilecampus:\/\/project\/([^/?#]+)\/skill\.md$/.exec(uri);
   if (!match || !z.uuid().safeParse(match[1]).success) return null;
   return match[1];
 }
@@ -761,20 +789,34 @@ async function dispatch(
       }
     }
 
+    case "resources/templates/list": {
+      if (isNotification) return null;
+      requireReadScope(caller);
+      return { result: { resourceTemplates: listMcpResourceTemplates() } };
+    }
+
     case "resources/list": {
       if (isNotification) return null;
       requireReadScope(caller);
       const mine = await listMyProjects(caller.userId);
       return {
         result: {
-          resources: mine.map((p) => ({
-            uri: projectResourceUri(p.id),
-            name: p.name,
-            description: `项目快照 · ${p.teamName} · ${
-              p.status === "active" ? "进行中" : "已归档"
-            } · 任务 ${p.taskTotal}，已完成 ${p.doneCount}`,
-            mimeType: "application/json",
-          })),
+          resources: mine.flatMap((p) => [
+            {
+              uri: projectResourceUri(p.id),
+              name: p.name,
+              description: `项目快照 · ${p.teamName} · ${
+                p.status === "active" ? "进行中" : "已归档"
+              } · 任务 ${p.taskTotal}，已完成 ${p.doneCount}`,
+              mimeType: "application/json",
+            },
+            {
+              uri: projectSkillResourceUri(p.id),
+              name: `${p.name} SKILL.md`,
+              description: `项目 SKILL.md · ${p.teamName} · 只读`,
+              mimeType: "text/markdown",
+            },
+          ]),
         },
       };
     }
@@ -785,6 +827,28 @@ async function dispatch(
       const parsed = readResourceParams.safeParse(request.params ?? {});
       if (!parsed.success) {
         throw new RpcError(INVALID_PARAMS, `resources/read 参数无效：${issueText(parsed.error)}`);
+      }
+      const skillProjectId = skillProjectIdOfResource(parsed.data.uri);
+      if (skillProjectId) {
+        let skill: Awaited<ReturnType<typeof readProjectSkillFileForAgent>>;
+        try {
+          skill = await readProjectSkillFileForAgent(caller.userId, skillProjectId);
+        } catch (e) {
+          // 与项目快照同一口径：无权与不存在不向外区分
+          if (e instanceof ForbiddenError)
+            throw new RpcError(INVALID_PARAMS, "无权读取该项目，或项目不存在");
+          throw e;
+        }
+        const text = !skill.found
+          ? `该项目尚未建立 SKILL.md 文件（标准文件名：${skill.filename}）。`
+          : skill.oversize
+            ? `项目 SKILL.md「${skill.filename}」超过直出上限，请用同一 Bearer 令牌请求 ${caller.origin ?? ""}${skill.downloadPath} 下载原文。`
+            : skill.content;
+        return {
+          result: {
+            contents: [{ uri: parsed.data.uri, mimeType: "text/markdown", text }],
+          },
+        };
       }
       const projectId = projectIdOfResource(parsed.data.uri);
       if (!projectId) throw new RpcError(INVALID_PARAMS, `资源 URI 无效：${parsed.data.uri}`);
@@ -916,7 +980,7 @@ export async function handleMcpPost(req: Request): Promise<Response> {
     if (unsupported) return unsupported.response;
   }
 
-  const caller = callerFromAuth(auth, "mcp");
+  const caller = callerFromAuth(auth, "mcp", mcpOrigin(req));
   try {
     const handled = await dispatch(caller, request, TAG);
     // 通知不回包：202 Accepted，无响应体

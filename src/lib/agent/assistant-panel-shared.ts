@@ -20,6 +20,10 @@ export type AssistantConversationSummary = {
   title: string | null;
   /** 分类标签；null = 未分类（面板按分类分桶展示） */
   category: string | null;
+  /** 个人会话持久化的项目归属；null = 未指定项目 */
+  contextProjectId: string | null;
+  /** 归属项目名称（服务端 leftJoin projects 补齐，已归档项目也能显示名称） */
+  contextProjectName: string | null;
   createdAt: string; // ISO
   lastMessageAt: string | null; // ISO
 };

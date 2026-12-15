@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { aiProposals } from "@/db/schema";
@@ -36,7 +36,13 @@ import {
   type ProposalView,
   type TokenScope,
 } from "@/lib/proposals/types";
+import { ensureProjectSkillFile, readProjectSkillFileForAgent } from "@/lib/library/project-skill";
+import { uploadToLibrary } from "@/lib/library/upload";
 import { resetDb } from "./helpers";
+import { setupTempUploadDir, teardownTempUploadDir } from "./documents-helpers";
+
+beforeAll(setupTempUploadDir);
+afterAll(teardownTempUploadDir);
 
 // 沙盒与设置页的 server action 都只认 session —— 同 tests/agent-conversations-api.test.ts 的做法
 const authMock = vi.hoisted(() => ({ userId: null as string | null }));
@@ -798,6 +804,12 @@ describe("resources / prompts", () => {
         description: expect.stringContaining(team.name),
         mimeType: "application/json",
       },
+      {
+        uri: `agilecampus://project/${project.id}/skill.md`,
+        name: "赤壁演习 SKILL.md",
+        description: `项目 SKILL.md · ${team.name} · 只读`,
+        mimeType: "text/markdown",
+      },
     ]);
     // 外人不在这个团队：列表为空
     const outside = await rpc({ jsonrpc: "2.0", id: 1, method: "resources/list" }, outsiderToken);
@@ -896,6 +908,194 @@ describe("resources / prompts", () => {
       const res = await rpc({ jsonrpc: "2.0", id: 1, method, ...(params && { params }) }, token);
       expect(res.body?.error?.message, method).toContain("读取");
     }
+  });
+});
+
+describe("附件/资源库下载与项目 SKILL（只读动作与资源）", () => {
+  function streamOf(data: string | Buffer) {
+    const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(bytes));
+        controller.close();
+      },
+    });
+  }
+
+  async function seedTaskAttachment(
+    ownerId: string,
+    taskId: string,
+    filename: string,
+    mimeType: string,
+    content: string | Buffer,
+  ) {
+    const bytes = typeof content === "string" ? Buffer.from(content, "utf8") : content;
+    const res = await runPlatformAction(ownerId, "task.attachment.upload", {
+      taskId,
+      filename,
+      mimeType,
+      contentBase64: bytes.toString("base64"),
+    });
+    return (res as { id: string }).id;
+  }
+
+  async function seedLibraryFile(
+    ownerId: string,
+    filename: string,
+    mimeType: string,
+    content: string | Buffer,
+  ) {
+    const res = await uploadToLibrary(
+      ownerId,
+      { kind: "personal", userId: ownerId },
+      { folderId: null, filename, mimeType, stream: streamOf(content) },
+    );
+    return res.itemId;
+  }
+
+  it("task__attachment__list 列元数据、download 小文本直出原文", async () => {
+    const { owner, token, task } = await scene();
+    const id = await seedTaskAttachment(owner.id, task.id, "notes.md", "text/markdown", "# 规范\n正文内容");
+
+    const listRes = await rpc(callReq("task__attachment__list", { taskId: task.id }), token);
+    const listData = toolResultOf(listRes.body!).structuredContent!;
+    expect(listData.attachments).toEqual([
+      expect.objectContaining({ attachmentId: id, filename: "notes.md" }),
+    ]);
+
+    const dl = await rpc(callReq("task__attachment__download", { attachmentId: id }), token);
+    const data = toolResultOf(dl.body!).structuredContent!;
+    expect(data).toMatchObject({ kind: "text", attachmentId: id, filename: "notes.md" });
+    expect(data.text as string).toContain("正文内容");
+  });
+
+  it("二进制与超限文本降级为 Bearer 下载链接（不截断冒充全文）", async () => {
+    const { owner, token, task } = await scene();
+    const binId = await seedTaskAttachment(
+      owner.id,
+      task.id,
+      "raw.bin",
+      "application/octet-stream",
+      Buffer.from([0, 1, 2, 255]),
+    );
+    const bin = await rpc(callReq("task__attachment__download", { attachmentId: binId }), token);
+    const binData = toolResultOf(bin.body!).structuredContent!;
+    expect(binData).toMatchObject({ kind: "download", attachmentId: binId });
+    expect(binData.downloadUrl).toBe(`http://test/api/agent/attachments/${binId}`);
+    expect(binData.auth as string).toContain("Bearer");
+
+    const bigId = await seedTaskAttachment(
+      owner.id,
+      task.id,
+      "big.txt",
+      "text/plain",
+      "a".repeat(300 * 1024),
+    );
+    const big = await rpc(callReq("task__attachment__download", { attachmentId: bigId }), token);
+    const bigData = toolResultOf(big.body!).structuredContent!;
+    expect(bigData.kind).toBe("download");
+    expect(bigData.text).toBeUndefined();
+  });
+
+  it("无 read 权限域看不到新只读工具且调用被拒；外人令牌下载他人附件被拒", async () => {
+    const { owner, token, outsiderToken, task } = await scene({ scopes: ["task:write"] });
+    const tools = await toolsOf(token);
+    expect(tools.map((t) => t.name)).not.toContain("task__attachment__download");
+    expect(tools.map((t) => t.name)).not.toContain("project__skill__read");
+
+    const id = await seedTaskAttachment(owner.id, task.id, "notes.txt", "text/plain", "内容");
+    const denied = await rpc(callReq("task__attachment__download", { attachmentId: id }), token);
+    expect(toolResultOf(denied.body!).isError).toBe(true);
+    expect(resultText(denied.body!)).toContain("权限域");
+
+    const outside = await rpc(callReq("task__attachment__download", { attachmentId: id }), outsiderToken);
+    expect(toolResultOf(outside.body!).isError).toBe(true);
+  });
+
+  it("library__item__download：文本直出、PDF 走链接、跨库外人被拒", async () => {
+    const { owner, token, outsiderToken } = await scene();
+    const txtId = await seedLibraryFile(owner.id, "说明.md", "text/markdown", "# 说明\n正文");
+    const txt = await rpc(callReq("library__item__download", { itemId: txtId }), token);
+    const txtData = toolResultOf(txt.body!).structuredContent!;
+    expect(txtData).toMatchObject({ kind: "text", itemId: txtId });
+    expect(txtData.text as string).toContain("正文");
+
+    const pdfId = await seedLibraryFile(owner.id, "报告.pdf", "application/pdf", Buffer.from("%PDF-fake"));
+    const pdf = await rpc(callReq("library__item__download", { itemId: pdfId }), token);
+    const pdfData = toolResultOf(pdf.body!).structuredContent!;
+    expect(pdfData).toMatchObject({ kind: "download", itemId: pdfId });
+    expect(pdfData.downloadUrl).toBe(`http://test/api/agent/library/items/${pdfId}/content`);
+
+    const outside = await rpc(callReq("library__item__download", { itemId: txtId }), outsiderToken);
+    expect(toolResultOf(outside.body!).isError).toBe(true);
+  });
+
+  it("project__skill__read 按 projectId 直达；无文件不建、超限只回下载信息", async () => {
+    const { owner, token, team, project } = await scene();
+    const before = await readProjectSkillFileForAgent(owner.id, project.id);
+    expect(before).toMatchObject({ found: false });
+
+    const ensured = await ensureProjectSkillFile(project.id, owner.id);
+    const res = await rpc(callReq("project__skill__read", { projectId: project.id }), token);
+    const data = toolResultOf(res.body!).structuredContent!;
+    expect(data).toMatchObject({ found: true, oversize: false, projectId: project.id });
+    expect(data.content as string).toContain("## 项目规范");
+
+    // 同名同夹再上传一版 600KiB 正文：直出停用、只回下载信息，绝不截断
+    await uploadToLibrary(
+      owner.id,
+      { kind: "team", teamId: team.id },
+      {
+        folderId: ensured.folderId,
+        filename: ensured.item.filename,
+        mimeType: "text/markdown",
+        stream: streamOf("s".repeat(600 * 1024)),
+      },
+    );
+    const big = await rpc(callReq("project__skill__read", { projectId: project.id }), token);
+    const bigData = toolResultOf(big.body!).structuredContent!;
+    expect(bigData).toMatchObject({ found: true, oversize: true, itemId: ensured.item.id });
+    expect(bigData.content).toBeUndefined();
+    expect(bigData.downloadUrl).toBe(
+      `http://test/api/agent/library/items/${ensured.item.id}/content`,
+    );
+  });
+
+  it("resources/read skill.md 与 templates/list；无权回同一句话", async () => {
+    const { owner, token, outsiderToken, project } = await scene();
+    await ensureProjectSkillFile(project.id, owner.id);
+
+    const templates = await rpc(
+      { jsonrpc: "2.0", id: 1, method: "resources/templates/list" },
+      token,
+    );
+    const tpls = (templates.body!.result as {
+      resourceTemplates: Array<{ uriTemplate: string; mimeType: string }>;
+    }).resourceTemplates;
+    expect(tpls).toEqual([
+      expect.objectContaining({
+        uriTemplate: "agilecampus://project/{projectId}/skill.md",
+        mimeType: "text/markdown",
+      }),
+    ]);
+
+    const uri = `agilecampus://project/${project.id}/skill.md`;
+    const res = await rpc({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri } }, token);
+    const contents = (
+      res.body!.result as { contents: Array<{ uri: string; mimeType: string; text: string }> }
+    ).contents;
+    expect(contents).toHaveLength(1);
+    expect(contents[0]).toMatchObject({ uri, mimeType: "text/markdown" });
+    expect(contents[0].text).toContain("## 项目规范");
+
+    const denied = await rpc(
+      { jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri } },
+      outsiderToken,
+    );
+    expect(denied.body?.error).toMatchObject({
+      code: -32602,
+      message: "无权读取该项目，或项目不存在",
+    });
   });
 });
 

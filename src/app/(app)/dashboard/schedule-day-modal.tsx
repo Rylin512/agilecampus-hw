@@ -25,6 +25,44 @@ function rangeText(seg: TaskPlanSegment): string {
   return seg.start === seg.end ? a : `${a}→${formatMonthDay(parseDay(seg.end)!)}`;
 }
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** 官方起止的展示点：数据是 date 列（只有日期），串里偶有非零时分时一并带上 */
+type OfficialPoint = { y: number; m: number; d: number; hh: number; mm: number };
+
+function parseOfficialPoint(v: string | null | undefined): OfficialPoint | null {
+  if (!v) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(v);
+  if (!m) return null;
+  return {
+    y: Number(m[1]),
+    m: Number(m[2]),
+    d: Number(m[3]),
+    hh: Number(m[4] ?? 0),
+    mm: Number(m[5] ?? 0),
+  };
+}
+
+function formatOfficialPoint(p: OfficialPoint, withYear: boolean): string {
+  const date = withYear ? `${p.y}/${p.m}/${pad2(p.d)}` : `${p.m}/${pad2(p.d)}`;
+  return p.hh !== 0 || p.mm !== 0 ? `${date} ${pad2(p.hh)}:${pad2(p.mm)}` : date;
+}
+
+/** 官方起止区间文案：跨年两端都带年份；只有一端时按开始/截止标注 */
+function officialRangeText(task: WorkbenchTask, refYear: number): string {
+  const s = parseOfficialPoint(task.startDate);
+  const e = parseOfficialPoint(task.dueDate);
+  if (s && e) {
+    const same = s.y === e.y && s.m === e.m && s.d === e.d && s.hh === e.hh && s.mm === e.mm;
+    if (same) return formatOfficialPoint(s, s.y !== refYear);
+    const crossYear = s.y !== e.y;
+    return `${formatOfficialPoint(s, crossYear)} – ${formatOfficialPoint(e, crossYear)}`;
+  }
+  if (s) return `开始：${formatOfficialPoint(s, s.y !== refYear)}`;
+  if (e) return `截止：${formatOfficialPoint(e, e.y !== refYear)}`;
+  return "";
+}
+
 const OFFICIAL_LABEL: Record<DayOfficialEntry["kind"], string> = {
   start: "官方开始",
   due: "官方截止",
@@ -89,6 +127,7 @@ export function ScheduleDayModal({
   }, [onClose]);
 
   const isToday = day === today;
+  const dayYear = Number(day.slice(0, 4));
   const canAdd = !!selected && canWriteTask(selected);
 
   return createPortal(
@@ -194,17 +233,25 @@ export function ScheduleDayModal({
               <p className="text-xs text-ink-faint">没有任务的官方起止落在这天。</p>
             ) : (
               <ul className="space-y-1">
-                {official.map(({ task, kind }) => (
-                  <li key={task.id} className="flex items-center gap-2 rounded px-1 py-0.5">
-                    <span className="h-1 w-4 shrink-0 rounded-full bg-ink/20" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate text-xs text-ink-soft" title={task.title}>
-                      {task.title}
-                    </span>
-                    <span className="shrink-0 rounded bg-sunken px-1.5 py-0.5 text-[10px] text-ink-faint">
-                      {OFFICIAL_LABEL[kind]}
-                    </span>
-                  </li>
-                ))}
+                {official.map(({ task, kind }) => {
+                  const range = officialRangeText(task, dayYear);
+                  return (
+                    <li key={task.id} className="flex items-start gap-2 rounded px-1 py-1">
+                      <span className="mt-1.5 h-1 w-4 shrink-0 rounded-full bg-ink/20" aria-hidden />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs text-ink-soft" title={task.title}>
+                          {task.title}
+                        </p>
+                        {range && (
+                          <p className="text-[11px] tabular-nums text-ink-faint">{range}</p>
+                        )}
+                      </div>
+                      <span className="shrink-0 rounded bg-sunken px-1.5 py-0.5 text-[10px] text-ink-faint">
+                        {OFFICIAL_LABEL[kind]}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

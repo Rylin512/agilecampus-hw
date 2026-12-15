@@ -119,7 +119,7 @@ export function DashboardGrid({
           <p className="mt-0.5 text-xs text-ink-faint">
             {editing
               ? "拖动卡片移动 · 拖右下角缩放 · 左右虚线内都可放置"
-              : "把常用信息收进一页；编辑模式可自由拖动、缩放与增删卡片"}
+              : "把常用信息收进一页；编辑模式可自由拖动、缩放与增删卡片。若两侧留白过宽或过窄，可按 Ctrl/Cmd +/- 调整浏览器缩放倍率。"}
           </p>
         </div>
 
