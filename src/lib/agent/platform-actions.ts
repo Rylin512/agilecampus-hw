@@ -112,7 +112,7 @@ import {
 import { restoreLibraryVersion } from "@/lib/library/restore";
 import { uploadToLibrary } from "@/lib/library/upload";
 import { LIBRARY_FILE_TYPES } from "@/lib/library/file-kind";
-import { countUnread, listConversations, listMessages } from "@/lib/dm";
+import { countUnread, listConversations, listDmMessagesReadOnly, listMessages } from "@/lib/dm";
 import {
   countGroupUnread,
   countPendingGroupInvites,
@@ -120,6 +120,7 @@ import {
   kickMember,
   leaveGroup,
   listGroupConversations,
+  listGroupMessagesReadOnly,
   listMyGroupInvites,
   openGroupConversation,
   respondToGroupInvite,
@@ -1066,15 +1067,35 @@ const RAW_PLATFORM_ACTIONS = {
     ]);
     return { dm, group, invites, system, total: dm + group + invites + system };
   }),
+  // open 是打开会话并标记已读（会产生写副作用），不可当只读工具暴露给 read 令牌；
+  // 只读查看走下面的 message.dm.read / message.group.read。
   "message.dm.open": define(
     "打开私信会话并标记已读",
     z.object({ peerId: z.uuid() }),
     async (userId, input) => listMessages(userId, input.peerId),
+    { access: "write" },
+  ),
+  "message.dm.read": define(
+    "只读查看与某人的私信记录（不标记已读、不修改联系人）",
+    z.object({
+      peerId: z.uuid(),
+      limit: z.number().int().min(1).max(50).optional(),
+    }),
+    async (userId, input) => listDmMessagesReadOnly(userId, input.peerId, input.limit ?? 20),
   ),
   "message.group.open": define(
-    "打开群聊会话",
+    "打开群聊会话并推进本人已读游标",
     z.object({ groupId: z.uuid() }),
     async (userId, input) => openGroupConversation(userId, input.groupId),
+    { access: "write" },
+  ),
+  "message.group.read": define(
+    "只读查看群聊记录（不推进已读游标）",
+    z.object({
+      groupId: z.uuid(),
+      limit: z.number().int().min(1).max(50).optional(),
+    }),
+    async (userId, input) => listGroupMessagesReadOnly(userId, input.groupId, input.limit ?? 20),
   ),
   "message.invites.list": define("列出我的群聊邀请", z.object({}), async (userId) =>
     listMyGroupInvites(userId),
@@ -1318,7 +1339,6 @@ const READ_VERBS = new Set([
   "history",
   "unread",
   "conversations",
-  "open",
 ]);
 const DESTRUCTIVE_VERBS = new Set(["delete", "dissolve", "remove", "kick", "clear", "reset"]);
 

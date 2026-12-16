@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { aiProposals } from "@/db/schema";
+import { aiProposals, dmContacts, dmGroupMembers, dmMessages } from "@/db/schema";
 import {
   createApiToken,
   listApiTokens,
@@ -14,6 +14,8 @@ import { authenticateBearer, authenticateBearerWithPolicy } from "@/lib/agent-au
 import { createMilestone, createProject } from "@/lib/project";
 import { createTask, getTaskDetail } from "@/lib/task";
 import { createTeam, getTeamForMember, joinTeam } from "@/lib/team";
+import { sendDm } from "@/lib/dm";
+import { createGroup, sendGroupMessage } from "@/lib/group-chat";
 import { createUser } from "@/lib/user";
 import { inputSchemaFor, listCatalog, listMcpTools, requiredScopeFor, toolNameToAction } from "@/lib/mcp/catalog";
 import { GHOST_CAPABLE_ACTIONS, type CallToolResult } from "@/lib/mcp/server";
@@ -248,6 +250,24 @@ describe("POST /api/mcp 传输层与鉴权", () => {
     expect(res.status).toBe(202);
     expect(await res.text()).toBe("");
     expect(await proposalsFor(project.id)).toHaveLength(0);
+  });
+
+  it("initialize / ping / tools/list / resources/list 的 JSON-RPC 通知 → 一律 202 空响应", async () => {
+    const { token } = await scene();
+    for (const body of [
+      {
+        jsonrpc: "2.0",
+        method: "initialize",
+        params: { protocolVersion: "2025-06-18", clientInfo: { name: "notify", version: "1" } },
+      },
+      { jsonrpc: "2.0", method: "ping" },
+      { jsonrpc: "2.0", method: "tools/list" },
+      { jsonrpc: "2.0", method: "resources/list" },
+    ]) {
+      const res = await mcpRoute(mcpRequest(body, token));
+      expect(res.status, body.method).toBe(202);
+      expect(await res.text(), body.method).toBe("");
+    }
   });
 
   it("GET → 405；DELETE 需令牌且幂等", async () => {
@@ -634,13 +654,32 @@ describe("tools/call：入参里的 _meta", () => {
     expect(proposalOf(res.body!).reasoning).toBe("实验指标已达标，申请标记完成");
   });
 
-  it("入参里的 _meta 夹带 agentLabel 被忽略：来源名不被模型改写", async () => {
+  it("入参里的 _meta 夹带未知字段（如 agentLabel）→ -32602，不落提案", async () => {
     const { token, project } = await scene();
     const res = await rpc(
       callReq("task__create", { projectId: project.id, title: "x", _meta: { agentLabel: "导师" } }),
       token,
     );
-    expect(proposalOf(res.body!).agentLabel).toBe("测试令牌 via MCP");
+    expect(res.body?.error).toMatchObject({ code: -32602 });
+    expect(res.body?.error?.message).toContain("arguments._meta");
+    expect(await proposalsFor(project.id)).toHaveLength(0);
+  });
+
+  it("工具入参里的未知字段 → isError，不再静默剥离", async () => {
+    const { token, project } = await scene();
+    const list = await rpc(callReq("task__list", { projectId: project.id, zzz: true }), token);
+    expect(toolResultOf(list.body!).isError).toBe(true);
+    expect(resultText(list.body!)).toContain("未知字段");
+    expect(resultText(list.body!)).toContain("zzz");
+
+    const create = await rpc(
+      callReq("task__create", { projectId: project.id, title: "x", due_date: "2026-12-31" }),
+      token,
+    );
+    expect(toolResultOf(create.body!).isError).toBe(true);
+    expect(resultText(create.body!)).toContain("未知字段");
+    expect(resultText(create.body!)).toContain("due_date");
+    expect(await proposalsFor(project.id)).toHaveLength(0);
   });
 
   it("两处都带时以 params._meta 为准", async () => {
@@ -794,30 +833,37 @@ describe("resources / prompts", () => {
     return body.result as T;
   }
 
-  it("resources/list 列出我能访问的项目快照", async () => {
-    const { token, project, team, outsiderToken } = await scene();
+  it("resources/list 列出我能访问的项目快照，且只列真实存在的 SKILL.md", async () => {
+    const { owner, token, project, team, outsiderToken } = await scene();
+    const snapshotResource = {
+      uri: `agilecampus://project/${project.id}`,
+      name: "赤壁演习",
+      description: expect.stringContaining(team.name),
+      mimeType: "application/json",
+    };
+    const skillResource = {
+      uri: `agilecampus://project/${project.id}/skill.md`,
+      name: "赤壁演习 SKILL.md",
+      description: `项目 SKILL.md · ${team.name} · 只读`,
+      mimeType: "text/markdown",
+    };
+
+    const before = await rpc({ jsonrpc: "2.0", id: 1, method: "resources/list" }, token);
+    expect(readAs<{ resources: unknown[] }>(before.body!).resources).toEqual([snapshotResource]);
+
+    await ensureProjectSkillFile(project.id, owner.id);
     const res = await rpc({ jsonrpc: "2.0", id: 1, method: "resources/list" }, token);
     expect(readAs<{ resources: unknown[] }>(res.body!).resources).toEqual([
-      {
-        uri: `agilecampus://project/${project.id}`,
-        name: "赤壁演习",
-        description: expect.stringContaining(team.name),
-        mimeType: "application/json",
-      },
-      {
-        uri: `agilecampus://project/${project.id}/skill.md`,
-        name: "赤壁演习 SKILL.md",
-        description: `项目 SKILL.md · ${team.name} · 只读`,
-        mimeType: "text/markdown",
-      },
+      snapshotResource,
+      skillResource,
     ]);
     // 外人不在这个团队：列表为空
     const outside = await rpc({ jsonrpc: "2.0", id: 1, method: "resources/list" }, outsiderToken);
     expect(readAs<{ resources: unknown[] }>(outside.body!).resources).toEqual([]);
   });
 
-  it("resources/read 返回项目快照：进度、里程碑与未完成任务", async () => {
-    const { owner, token, project, task } = await scene();
+  it("resources/read 返回项目快照：进度、里程碑、未完成任务与提示词依赖的字段", async () => {
+    const { owner, student, token, project, task } = await scene();
     await createMilestone(owner.id, project.id, { title: "中期答辩", targetDate: "2026-12-31" });
     const finished = await createTask(owner.id, project.id, { title: "已完成的活", dueDate: "2026-12-10" });
     await runPlatformAction(owner.id, "task.complete", { taskId: finished.id, completionNote: "做完了" });
@@ -833,6 +879,19 @@ describe("resources / prompts", () => {
     const snapshot = JSON.parse(contents[0].text);
     expect(snapshot.project).toMatchObject({ id: project.id, name: "赤壁演习", status: "active" });
     expect(snapshot).toMatchObject({ myRole: "admin", taskTotal: 2, byStatus: { todo: 1, doing: 0, done: 1 } });
+    expect(snapshot.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(typeof snapshot.timezone).toBe("string");
+    expect(snapshot.members).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: owner.id, name: "owner", role: "admin" }),
+        expect.objectContaining({ id: student.id, name: "student" }),
+      ]),
+    );
+    expect(snapshot.myProjects).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: project.id, name: "赤壁演习", status: "active" }),
+      ]),
+    );
     expect(snapshot.milestones).toEqual([
       expect.objectContaining({ title: "中期答辩", targetDate: "2026-12-31" }),
     ]);
@@ -887,6 +946,9 @@ describe("resources / prompts", () => {
     // 正文 = 站内工具到 MCP 工具的映射说明 + 工作流原文
     expect(result.messages[0].content.text).toContain("task__list");
     expect(result.messages[0].content.text).toContain("项目周报");
+    expect(result.messages[0].content.text).toContain("edit_task_links");
+    expect(result.messages[0].content.text).toContain("find_contact");
+    expect(result.messages[0].content.text).toContain("task__get");
 
     const unknown = await rpc(
       { jsonrpc: "2.0", id: 3, method: "prompts/get", params: { name: "no-such-prompt" } },
@@ -894,6 +956,13 @@ describe("resources / prompts", () => {
     );
     expect(unknown.body?.error).toMatchObject({ code: -32602 });
     expect(unknown.body?.error?.message).toContain("no-such-prompt");
+
+    const badArgs = await rpc(
+      { jsonrpc: "2.0", id: 4, method: "prompts/get", params: { name: "weekly-report", arguments: "oops" } },
+      token,
+    );
+    expect(badArgs.body?.error).toMatchObject({ code: -32602 });
+    expect(badArgs.body?.error?.message).toContain("prompts/get");
   });
 
   it("令牌没有 read 权限域 → resources / prompts 一律拒绝", async () => {
@@ -1096,6 +1165,103 @@ describe("附件/资源库下载与项目 SKILL（只读动作与资源）", () 
       code: -32602,
       message: "无权读取该项目，或项目不存在",
     });
+  });
+});
+
+describe("消息只读工具与 UUID 归一", () => {
+  it("message.dm.read / message.group.read 不改变未读与联系人；open 动作需要写权限", async () => {
+    const { owner, student } = await scene();
+    const { token: readToken } = await createApiToken(owner.id, "只读令牌", {
+      executionMode: "direct",
+      scopes: ["read"],
+    });
+    const tools = await toolsOf(readToken);
+    expect(tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["message__dm__read", "message__group__read"]),
+    );
+    expect(tools.map((t) => t.name)).not.toContain("message__dm__open");
+    expect(tools.map((t) => t.name)).not.toContain("message__group__open");
+
+    // 私信：只读查看后未读保持未读，且不会自动建联系人
+    await sendDm(student.id, owner.id, { content: "未读消息" });
+    const peer3 = await makeUser("peer3");
+    const dmRead = await rpc(callReq("message__dm__read", { peerId: student.id }), readToken);
+    expect(toolResultOf(dmRead.body!).isError).toBeUndefined();
+    const [dmRow] = await db
+      .select({ readAt: dmMessages.readAt })
+      .from(dmMessages)
+      .where(eq(dmMessages.recipientId, owner.id));
+    expect(dmRow?.readAt).toBeNull();
+
+    const noContact = await rpc(callReq("message__dm__read", { peerId: peer3.id }), readToken);
+    expect(toolResultOf(noContact.body!).isError).toBeUndefined();
+    const contacts = await db
+      .select({ id: dmContacts.id })
+      .from(dmContacts)
+      .where(eq(dmContacts.peerId, peer3.id));
+    expect(contacts).toHaveLength(0);
+
+    // 群聊：只读查看不推进 lastReadAt
+    const group = await createGroup(owner.id, "只读测试群", [student.id]);
+    await sendGroupMessage(student.id, group.id, { content: "群未读" });
+    const [before] = await db
+      .select({ lastReadAt: dmGroupMembers.lastReadAt })
+      .from(dmGroupMembers)
+      .where(eq(dmGroupMembers.userId, owner.id));
+    const groupRead = await rpc(callReq("message__group__read", { groupId: group.id }), readToken);
+    expect(toolResultOf(groupRead.body!).isError).toBeUndefined();
+    const [after] = await db
+      .select({ lastReadAt: dmGroupMembers.lastReadAt })
+      .from(dmGroupMembers)
+      .where(eq(dmGroupMembers.userId, owner.id));
+    expect(after.lastReadAt?.getTime()).toBe(before.lastReadAt?.getTime());
+
+    // read 令牌调用 open 会被拒绝（写权限域缺失），不会产生副作用
+    const denied = await rpc(callReq("message__dm__open", { peerId: student.id }), readToken);
+    expect(toolResultOf(denied.body!).isError).toBe(true);
+    const [stillUnread] = await db
+      .select({ readAt: dmMessages.readAt })
+      .from(dmMessages)
+      .where(eq(dmMessages.recipientId, owner.id));
+    expect(stillUnread?.readAt).toBeNull();
+  });
+
+  it("resources/read 与 project__skill__read 将大写 UUID 归一为小写", async () => {
+    const { owner, token, project } = await scene();
+    await ensureProjectSkillFile(project.id, owner.id);
+    const upper = project.id.toUpperCase();
+    const snapshotRes = await rpc(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "resources/read",
+        params: { uri: `agilecampus://project/${upper}` },
+      },
+      token,
+    );
+    const snapshotContents = (
+      snapshotRes.body!.result as { contents: Array<{ uri: string; text: string }> }
+    ).contents;
+    expect(snapshotContents[0].uri).toBe(`agilecampus://project/${project.id}`);
+    expect(JSON.parse(snapshotContents[0].text).project.id).toBe(project.id);
+
+    const skillRes = await rpc(
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "resources/read",
+        params: { uri: `agilecampus://project/${upper}/skill.md` },
+      },
+      token,
+    );
+    const skillContents = (
+      skillRes.body!.result as { contents: Array<{ uri: string; text: string }> }
+    ).contents;
+    expect(skillContents[0].uri).toBe(`agilecampus://project/${project.id}/skill.md`);
+
+    const readRes = await rpc(callReq("project__skill__read", { projectId: upper }), token);
+    const data = toolResultOf(readRes.body!).structuredContent!;
+    expect(data).toMatchObject({ found: true, projectId: project.id });
   });
 });
 
@@ -1320,6 +1486,10 @@ describe("平台动作元数据", () => {
 
   it("名不副实的动作显式标注", () => {
     expect(PLATFORM_ACTIONS["message.system.read"].meta.access).toBe("write");
+    expect(PLATFORM_ACTIONS["message.dm.open"].meta.access).toBe("write");
+    expect(PLATFORM_ACTIONS["message.group.open"].meta.access).toBe("write");
+    expect(PLATFORM_ACTIONS["message.dm.read"].meta.access).toBe("read");
+    expect(PLATFORM_ACTIONS["message.group.read"].meta.access).toBe("read");
     expect(PLATFORM_ACTIONS["me.password"].meta.access).toBe("destructive");
     expect(PLATFORM_ACTIONS["task.plan.remove"].meta.access).toBe("write");
     expect(PLATFORM_ACTIONS["task.plan.clear"].meta.access).toBe("write");

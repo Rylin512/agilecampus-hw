@@ -15,10 +15,12 @@ import {
   type ProposalView,
   type SubmitProposalInput,
 } from "@/lib/proposals/types";
-import { readProjectSkillFileForAgent } from "@/lib/library/project-skill";
+import { listProjectIdsWithSkillFile, readProjectSkillFileForAgent } from "@/lib/library/project-skill";
 import { getResourceUsageDetail } from "@/lib/resource";
 import { getTaskDetail, listProjectTasks, requireTaskWrite } from "@/lib/task";
-import { getTeamMembership } from "@/lib/team";
+import { getTeamMembership, listTeamMembers } from "@/lib/team";
+import { resolveUserTimeZone } from "@/lib/time-pref";
+import { todayIn } from "@/lib/time";
 import {
   MCP_CAPABILITIES,
   MCP_SERVER_INSTRUCTIONS,
@@ -28,6 +30,7 @@ import {
   blockedMessage,
   effectFor,
   getMcpPrompt,
+  inputSchemaFor,
   listMcpPrompts,
   listMcpResourceTemplates,
   projectSkillResourceUri,
@@ -152,6 +155,35 @@ function issueText(error: z.ZodError): string {
 }
 
 /**
+ * JSON Schema 声明了 additionalProperties: false，运行时也必须拒绝未知字段，
+ * 而不是让 zod 默认 strip 掉——拼错字段名对写操作尤其危险。
+ */
+function findUnknownArgumentKeys(
+  schema: unknown,
+  value: unknown,
+  path = "",
+): string[] {
+  if (Array.isArray(value)) {
+    if (!isPlainObject(schema) || !isPlainObject(schema.items)) return [];
+    return value.flatMap((item, index) =>
+      findUnknownArgumentKeys(schema.items, item, `${path}[${index}]`),
+    );
+  }
+  if (!isPlainObject(value) || !isPlainObject(schema)) return [];
+  const properties = isPlainObject(schema.properties) ? schema.properties : {};
+  const out: string[] = [];
+  for (const key of Object.keys(value)) {
+    const childPath = path ? `${path}.${key}` : key;
+    if (!Object.hasOwn(properties, key)) {
+      if (schema.additionalProperties === false) out.push(childPath);
+      continue;
+    }
+    out.push(...findUnknownArgumentKeys(properties[key], value[key], childPath));
+  }
+  return out;
+}
+
+/**
  * 执行一次工具调用，返回三种结局之一。未知工具抛 RpcError（协议层错误）；
  * 业务错误（越权、规则不满足）原样抛出，由调用处决定回包形态。
  */
@@ -172,6 +204,10 @@ export async function runToolCall(
 
   // 入参里可能混着 _meta：先摘出来并入显式的 _meta，剩下的才交给动作自己的 schema 校验
   const { toolArgs, meta: callMeta } = splitInlineMeta(args, meta);
+  const unknownKeys = findUnknownArgumentKeys(inputSchemaFor(action), toolArgs);
+  if (unknownKeys.length > 0) {
+    return { kind: "denied", message: `参数无效：未知字段 ${unknownKeys.join("、")}` };
+  }
   const parsed = def.input.safeParse(toolArgs);
   if (!parsed.success) return { kind: "denied", message: `参数无效：${issueText(parsed.error)}` };
 
@@ -587,11 +623,15 @@ const initializeParams = z.object({
     .optional(),
 });
 
-const callMetaSchema = z.object({
+const callMetaFields = {
   projectId: z.uuid().optional(),
   groupId: z.uuid().optional(),
   reason: z.string().trim().min(1).max(500).optional(),
-});
+};
+// JSON-RPC params._meta 是协议保留对象，允许客户端携带额外协议元数据（忽略未知键）；
+// 但工具入参 schema 里的 _meta 声明了 additionalProperties: false，必须严格拒绝未知字段。
+const callMetaSchema = z.object(callMetaFields);
+const inlineCallMetaSchema = z.object(callMetaFields).strict();
 
 const callParamsSchema = z.object({
   name: z.string().min(1),
@@ -620,7 +660,7 @@ export function splitInlineMeta(
 ): { toolArgs: Record<string, unknown>; meta: CallMeta } {
   const { _meta: inline, ...toolArgs } = args ?? {};
   if (inline === undefined) return { toolArgs, meta };
-  const parsed = callMetaSchema.safeParse(inline);
+  const parsed = inlineCallMetaSchema.safeParse(inline);
   if (!parsed.success) throw new RpcError(INVALID_PARAMS, `arguments._meta 无效：${issueText(parsed.error)}`);
   return {
     toolArgs,
@@ -671,15 +711,19 @@ const projectResourceUri = (projectId: string) => `agilecampus://project/${proje
 /** 只认 agilecampus://project/<uuid> 这一种；其余一律 null */
 function projectIdOfResource(uri: string): string | null {
   const match = /^agilecampus:\/\/project\/([^/?#]+)$/.exec(uri);
-  if (!match || !z.uuid().safeParse(match[1]).success) return null;
-  return match[1];
+  if (!match) return null;
+  const id = match[1].toLowerCase();
+  if (!z.uuid().safeParse(id).success) return null;
+  return id;
 }
 
 /** 只认 agilecampus://project/<uuid>/skill.md 这一种；其余一律 null */
 function skillProjectIdOfResource(uri: string): string | null {
   const match = /^agilecampus:\/\/project\/([^/?#]+)\/skill\.md$/.exec(uri);
-  if (!match || !z.uuid().safeParse(match[1]).success) return null;
-  return match[1];
+  if (!match) return null;
+  const id = match[1].toLowerCase();
+  if (!z.uuid().safeParse(id).success) return null;
+  return id;
 }
 
 const readResourceParams = z.object({ uri: z.string().min(1) });
@@ -690,7 +734,13 @@ const SNAPSHOT_OPEN_TASK_LIMIT = 30;
 async function projectSnapshot(userId: string, projectId: string) {
   const detail = await getProjectDetail(userId, projectId);
   const { project } = detail;
-  const openTasks = (await listProjectTasks(userId, projectId))
+  const [tasks, teamMembers, myProjects, timezone] = await Promise.all([
+    listProjectTasks(userId, projectId),
+    listTeamMembers(project.teamId),
+    listMyProjects(userId),
+    resolveUserTimeZone(userId),
+  ]);
+  const openTasks = tasks
     .filter((t) => t.status !== "done")
     .sort((a, b) => (a.dueDate ?? "~").localeCompare(b.dueDate ?? "~"))
     .slice(0, SNAPSHOT_OPEN_TASK_LIMIT)
@@ -705,6 +755,8 @@ async function projectSnapshot(userId: string, projectId: string) {
     }));
 
   return {
+    today: todayIn(timezone),
+    timezone,
     project: {
       id: project.id,
       name: project.name,
@@ -715,6 +767,14 @@ async function projectSnapshot(userId: string, projectId: string) {
       teamId: project.teamId,
     },
     myRole: detail.role,
+    members: teamMembers.map((m) => ({ id: m.id, name: m.name, role: m.role })),
+    myProjects: myProjects.map((p) => ({
+      id: p.id,
+      name: p.name,
+      status: p.status,
+      teamId: p.teamId,
+      teamName: p.teamName,
+    })),
     taskTotal: detail.taskTotal,
     byStatus: detail.byStatus,
     milestones: detail.milestones.map((m) => ({
@@ -730,7 +790,10 @@ async function projectSnapshot(userId: string, projectId: string) {
 
 // ------------------------------------------------------------------ prompts：内置工作流
 
-const promptGetParams = z.object({ name: z.string().min(1) });
+const promptGetParams = z.object({
+  name: z.string().min(1),
+  arguments: z.record(z.string(), z.unknown()).optional(),
+});
 
 /** resources / prompts 都是只读内容：与只读工具一样，要有 read 权限域 */
 function requireReadScope(caller: McpCaller) {
@@ -799,6 +862,7 @@ async function dispatch(
       if (isNotification) return null;
       requireReadScope(caller);
       const mine = await listMyProjects(caller.userId);
+      const withSkill = await listProjectIdsWithSkillFile(mine.map((p) => p.id));
       return {
         result: {
           resources: mine.flatMap((p) => [
@@ -810,12 +874,16 @@ async function dispatch(
               } · 任务 ${p.taskTotal}，已完成 ${p.doneCount}`,
               mimeType: "application/json",
             },
-            {
-              uri: projectSkillResourceUri(p.id),
-              name: `${p.name} SKILL.md`,
-              description: `项目 SKILL.md · ${p.teamName} · 只读`,
-              mimeType: "text/markdown",
-            },
+            ...(withSkill.has(p.id.toLowerCase())
+              ? [
+                  {
+                    uri: projectSkillResourceUri(p.id),
+                    name: `${p.name} SKILL.md`,
+                    description: `项目 SKILL.md · ${p.teamName} · 只读`,
+                    mimeType: "text/markdown",
+                  },
+                ]
+              : []),
           ]),
         },
       };
@@ -846,7 +914,7 @@ async function dispatch(
             : skill.content;
         return {
           result: {
-            contents: [{ uri: parsed.data.uri, mimeType: "text/markdown", text }],
+            contents: [{ uri: projectSkillResourceUri(skillProjectId), mimeType: "text/markdown", text }],
           },
         };
       }
@@ -863,7 +931,11 @@ async function dispatch(
       return {
         result: {
           contents: [
-            { uri: parsed.data.uri, mimeType: "application/json", text: JSON.stringify(snapshot, null, 2) },
+            {
+              uri: projectResourceUri(projectId),
+              mimeType: "application/json",
+              text: JSON.stringify(snapshot, null, 2),
+            },
           ],
         },
       };
@@ -981,12 +1053,15 @@ export async function handleMcpPost(req: Request): Promise<Response> {
   }
 
   const caller = callerFromAuth(auth, "mcp", mcpOrigin(req));
+  const isNotification = request.id === undefined;
   try {
     const handled = await dispatch(caller, request, TAG);
-    // 通知不回包：202 Accepted，无响应体
-    if (!handled) return new Response(null, { status: 202 });
+    // JSON-RPC 2.0 §4.1：没有 id 的请求是通知，任何方法都不回包（202 Accepted，无响应体）
+    if (isNotification || !handled) return new Response(null, { status: 202 });
     return jsonResponse(rpcResult(request.id ?? null, handled.result));
   } catch (e) {
+    // 通知处理过程中出错同样不能回错误响应，保持静默 202
+    if (isNotification) return new Response(null, { status: 202 });
     if (e instanceof RpcError) return jsonResponse(rpcError(request.id ?? null, e.code, e.message, e.data));
     console.error(TAG, e);
     return jsonResponse(rpcError(request.id ?? null, INTERNAL_ERROR, "Internal error"));
