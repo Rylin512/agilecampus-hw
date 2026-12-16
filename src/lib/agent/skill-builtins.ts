@@ -20,7 +20,7 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {
     name: "weekly-report",
     description:
-      "汇总某个项目本周的进度、风险与下周计划，并生成一份可直接下载的周报文档（docx）。",
+      "汇总某个项目本周的进度、风险与下周计划，输出一份可直接使用的周报（Markdown 文字稿；站内助手可另存为 docx）。",
     instructions: `# 项目周报
 
 当用户说「写周报 / 本周总结 / 汇报一下进度」且能对应到一个具体项目时，按下面的流程做。
@@ -41,11 +41,12 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
    - 进行中：正在做的任务与截止日；
    - 风险与阻塞：逾期、三天内到期、待审批、依赖被卡住的任务；没有就写「暂无」；
    - 下周计划：进行中任务与新到期的任务，按截止日排序。
-5. **生成文件**：调用 \`create_file\`，filename 用「项目名-周报-今天日期.docx」，
-   format 用 docx，传 \`document\` 结构化稿件（标题、概览卡片组 cards、各章节与列表、必要时表格）。
-   theme 用 academic 或 business。\`create_file\` 是即时动作，文件生成后直接出现在回复下方，
-   正文里说「已生成周报文件」即可，不需要确认卡。
-6. 如果用户还要把周报放进某个任务，再单独拟 \`save_file_to_task\` 草案（需 fileId + taskId）。
+5. **交付文档**：默认直接以 Markdown 正文交付周报（标题、五段清单与必要的表格），
+   不要声称已生成文件。若当前工具集提供 \`create_file\`（仅站内助手），可以额外调用它生成
+   docx：filename 用「项目名-周报-今天日期.docx」、format 用 docx、传 \`document\` 结构化稿件，
+   theme 用 academic 或 business，生成后在正文说明文件位置；若使用 MCP 网关（没有 \`create_file\`），
+   只交付 Markdown 正文，并提示用户可在站内 AI 助手生成 docx。
+6. 如果使用的是站内助手且用户还要把周报放进某个任务，再单独拟 \`save_file_to_task\` 草案（需 fileId + taskId）。
 
 ## 注意
 
@@ -76,8 +77,8 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
 2. 需要成员 id 时调用 \`list_members\`（项目助手快照里已有成员段则直接用）。
 3. 一次性调用 \`decompose_tasks\`，把整份清单放进 tasks 数组 —— 不要拆成多次调用。
 4. 正文用一两句话说明拆解思路与关键顺序；草案卡片会逐条展示，不要整份复述。
-5. 用户确认落库后，若还需要建依赖，让他点「继续处理后续动作」，再用 \`edit_task_links\`
-   取到新任务 id 后补后置关系。
+5. 用户确认落库后，若还需要建依赖，请让用户在项目页面手动补充后置关系
+   （站内助手可点「继续处理后续动作」再补；MCP 网关暂无依赖编辑工具）。
 
 ## 注意
 
@@ -125,7 +126,7 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
 ## 步骤
 
 1. 通读纪要，逐条抽出**行动项**：谁、做什么、什么时候之前。
-   - 有明确负责人的，用快照成员段 / \`find_contact\` 解析成 assigneeId；
+   - 有明确负责人的，用快照成员段或成员列表解析成 assigneeId；
      解析不到就留空，并在正文里说明「负责人未确定」。
    - 有明确日期的换算成 YYYY-MM-DD；相对日期以快照「今天」为基准。
 2. 区分三类内容：
@@ -144,7 +145,7 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
   },
   {
     name: "project-retro",
-    description: "按目标—结果—偏差—原因—改进的框架做项目复盘，并生成一份复盘文档。",
+    description: "按目标—结果—偏差—原因—改进的框架做项目复盘，输出一份可直接使用的复盘（Markdown 文字稿；站内助手可另存为 docx）。",
     instructions: `# 项目复盘
 
 用户说「做个复盘 / 项目总结 / 复盘一下」时使用。
@@ -162,8 +163,10 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
    - 偏差：哪些目标没达成、延期多少天（有日期才算数）；
    - 原因：从任务依赖、负责人负载、审批等待里找可验证的原因；
    - 改进：下个项目可执行的 2–4 条具体做法（不是「加强沟通」这类空话）。
-3. 用 \`create_file\` 生成 docx 复盘文档（document 结构化：标题、数据卡、五段章节、表格），
-   filename 用「项目名-复盘-日期.docx」。生成后正文只给一句摘要与文件说明。
+3. **交付文档**：默认直接以 Markdown 正文交付复盘（标题、数据摘要、五段章节与必要表格），
+   不要声称已生成文件。若当前工具集提供 \`create_file\`（仅站内助手），可以额外调用它生成
+   docx 复盘文档（document 结构化：标题、数据卡、五段章节、表格，filename 用「项目名-复盘-日期.docx」）；
+   若使用 MCP 网关（没有 \`create_file\`），只交付 Markdown 正文，并提示用户可在站内 AI 助手生成 docx。
 4. 用户要求把改进项变成任务时，再拟 \`decompose_tasks\` 草案。
 
 ## 注意

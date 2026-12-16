@@ -339,7 +339,9 @@ const PROMPT_ADAPTER_NOTE = [
   "- query_progress → 用 resources/read 读取项目快照 agilecampus://project/<projectId>，或调 project__list / task__list",
   "- list_tasks → task__list；list_members → team__members__list；list_project_activity → project__comment__list；list_dependencies → task__get（前后置依赖）",
   "- decompose_tasks、update_tasks → task__create、task__update（幽灵审阅令牌下只生成待审提案，必须如实告知用户「已提交待审，尚未生效」）",
-  "- create_file、save_file_to_task、read_skill（个人技能）：MCP 网关不提供文档生成与个人技能读写，成稿直接以文字交付；项目 SKILL.md 用 project__skill__read 读取",
+  "- edit_task_links：MCP 网关不提供依赖编辑动作，依赖关系可用 task__get 读取；需要调整时请提示用户在项目页面手动操作",
+  "- find_contact：MCP 网关不提供全局联系人搜索，请用 team__members__list 或 message__conversations 按用户名匹配",
+  "- create_file、save_file_to_task、read_skill（个人技能）：MCP 网关不提供文档生成与个人技能读写，成稿直接以 Markdown 文字交付；项目 SKILL.md 用 project__skill__read 读取",
 ].join("\n");
 
 /** 取某条工作流的正文；未知名返回空数组 */

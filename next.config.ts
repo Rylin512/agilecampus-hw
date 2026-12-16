@@ -3,6 +3,27 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // 生产 Docker 镜像用 standalone 产物（.next/standalone + server.js），见 Dockerfile
   output: "standalone",
+  // 不暴露 X-Powered-By: Next.js
+  poweredByHeader: false,
+  // 全站安全响应头：防止点击劫持、MIME 嗅探与Referrer 泄露；HSTS 在 HTTPS 下生效
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=31536000; includeSubDomains",
+          },
+        ],
+      },
+    ];
+  },
   // 把工作区根钉死在项目目录。不设的话 Next 会从项目目录一路往上找 lockfile，
   // 找到项目之外的任何一个（开发机上主目录里就有一个）就把那层当工作区根：
   // 于是 Turbopack 的主目录整个进入监视与解析范围、构建时刷 workspace root 警告，

@@ -707,6 +707,24 @@ export type ProjectSkillAgentRead =
       downloadPath: string;
     };
 
+/** 批量查询哪些项目已经建立了绑定的 SKILL.md（resources/list 只列真实存在的资源） */
+export async function listProjectIdsWithSkillFile(
+  projectIds: readonly string[],
+): Promise<Set<string>> {
+  const ids = [...new Set(projectIds.map((id) => id.toLowerCase()))];
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .select({ sourceId: librarySourceLinks.sourceId })
+    .from(librarySourceLinks)
+    .where(
+      and(
+        eq(librarySourceLinks.sourceType, PROJECT_SKILL_SOURCE_TYPE),
+        inArray(librarySourceLinks.sourceId, ids),
+      ),
+    );
+  return new Set(rows.map((r) => r.sourceId.toLowerCase()));
+}
+
 /**
  * 只读读取项目 SKILL.md（供 MCP 外部客户端）：项目成员校验后按 sourceLink 找已存在的文件，
  * 绝不自动补建（ensureProjectSkillFile 会写盘，只读工具不能带副作用）；超上限不截断、只回下载路径。
@@ -715,7 +733,8 @@ export async function readProjectSkillFileForAgent(
   actorId: string,
   projectId: string,
 ): Promise<ProjectSkillAgentRead> {
-  const access = await getProjectForUser(actorId, projectId);
+  const pid = projectId.toLowerCase();
+  const access = await getProjectForUser(actorId, pid);
   if (!access) throw new ForbiddenError("你没有该项目的访问权限");
 
   const [row] = await db
@@ -725,14 +744,14 @@ export async function readProjectSkillFileForAgent(
     .where(
       and(
         eq(librarySourceLinks.sourceType, PROJECT_SKILL_SOURCE_TYPE),
-        eq(librarySourceLinks.sourceId, projectId),
+        eq(librarySourceLinks.sourceId, pid),
       ),
     );
   if (!row) {
-    const meta = await loadProjectWithTeam(projectId);
+    const meta = await loadProjectWithTeam(pid);
     return {
       found: false,
-      projectId,
+      projectId: pid,
       filename: meta ? buildProjectSkillFilename(meta.teamName, meta.projectName) : "SKILL.md",
     };
   }
@@ -742,7 +761,7 @@ export async function readProjectSkillFileForAgent(
     return {
       found: true,
       oversize: true,
-      projectId,
+      projectId: pid,
       itemId: item.id,
       filename: item.filename,
       currentVersion: item.currentVersion,
@@ -754,7 +773,7 @@ export async function readProjectSkillFileForAgent(
   return {
     found: true,
     oversize: false,
-    projectId,
+    projectId: pid,
     itemId: item.id,
     filename: item.filename,
     currentVersion: item.currentVersion,
