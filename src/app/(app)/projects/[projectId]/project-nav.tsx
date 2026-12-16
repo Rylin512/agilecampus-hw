@@ -62,7 +62,7 @@ const ITEMS: { key: NavKey; label: string; href: (projectId: string, teamId: str
   {
     key: "library",
     label: "团队资源库",
-    href: (p, t) => `/teams/${t}/library?fromProject=${p}`,
+    href: (_p, t) => `/teams/${t}/library`,
   },
 ];
 

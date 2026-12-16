@@ -21,6 +21,7 @@ import { saveBlobFromBuffer, readStoredContent } from "@/lib/blob-store";
 import { AppError, ForbiddenError } from "@/lib/errors";
 import { getTeamMembership } from "@/lib/team";
 import { ensureLibrary } from "./folders";
+import { ensureProjectSkillFile } from "./project-skill";
 import { appendLibraryVersion, putVersionByName } from "./versions";
 import type {
   DefaultFolderKey,
@@ -573,7 +574,7 @@ export async function syncTeamLibrary(
   const library = await ensureLibrary(ref);
   const folders = await defaultFolderMap(library);
 
-  return applyLibrarySync(library, opts, async (tx, createdBlobs) => {
+  const stats = await applyLibrarySync(library, opts, async (tx, createdBlobs) => {
     const rows = await tx
       .select({
         id: taskAttachments.id,
@@ -600,4 +601,15 @@ export async function syncTeamLibrary(
     }
     await syncLiveGroupLinks(tx, library, createdBlobs);
   });
+
+  // 补齐团队下全部活跃项目的 SKILL.md（单项目容错，绝不阻断附件与群文件同步）
+  const activeProjects = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.teamId, teamId), eq(projects.status, "active")));
+  for (const project of activeProjects) {
+    await ensureProjectSkillFile(project.id, actorId).catch(() => {});
+  }
+
+  return stats;
 }

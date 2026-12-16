@@ -18,11 +18,15 @@ export type LibraryOrigin = "manual" | "task" | "dm" | "group" | "agent" | "ai" 
 export type LibrarySortField = "name" | "modified" | "size" | "type";
 export type LibrarySortDir = "asc" | "desc";
 
+export const LIBRARY_PROJECT_FILTER_SHARED = "__shared__";
+
 export type LibraryQuery = {
   /** 文件名搜索（当前文件夹及其子文件夹） */
   q?: string;
   /** 文件类型筛选；all = 不筛选 */
   type?: import("./file-kind").LibraryFileType;
+  /** 团队资源库按项目筛选：all = 全部项目，__shared__ = 团队通用文件，或具体 projectId */
+  project?: string;
   sort?: LibrarySortField;
   dir?: LibrarySortDir;
 };
@@ -132,6 +136,7 @@ export type LibraryView = {
   query: {
     q: string;
     type: import("./file-kind").LibraryFileType;
+    project: string;
     sort: LibrarySortField;
     dir: LibrarySortDir;
   };

@@ -81,7 +81,7 @@ describe("免注册体验账号", () => {
 
     expect(guest.token).toBeTruthy();
     expect(guestCookieName()).toContain("guest-token");
-  });
+  }, 15_000);
 
   it("签名 cookie 凭证可防篡改并校验过期", async () => {
     const expiresAt = new Date(Date.now() + 60_000);

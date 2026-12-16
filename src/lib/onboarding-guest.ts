@@ -656,6 +656,7 @@ export async function seedGuestExperienceSamples(input: GuestSeedInput): Promise
     scopes: ["read", "task:write", "resource:write"],
   });
   await ensureProjectSkillFile(eventProjectId, userId);
+  await ensureProjectSkillFile(readingProjectId, userId);
   await saveAgentFile(userId, {
     filename: "AI活动流程摘要.md",
     mimeType: "text/markdown; charset=utf-8",

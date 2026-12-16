@@ -10,12 +10,12 @@ export const NAV_ITEMS = [
 ] as const;
 
 // 「AI配置」页内的四个模块：顶栏下拉、移动端菜单与页内胶囊 Tab 共用这一份定义，
-// 用 ?tab= 查询参数切换（不拆子路由）。非法或缺省值统一回退到 assistant。
+// 用 ?tab= 查询参数切换（不拆子路由）。旧参数 tokens 自动映射到 mcp，非法或缺省值回退到 assistant。
 export const SETTINGS_TABS = [
   { key: "assistant", href: "/settings?tab=assistant", label: "助手与记忆" },
   { key: "skills", href: "/settings?tab=skills", label: "个人技能" },
-  { key: "tokens", href: "/settings?tab=tokens", label: "访问令牌" },
-  { key: "mcp", href: "/settings?tab=mcp", label: "开放控制台" },
+  { key: "mcp", href: "/settings?tab=mcp", label: "MCP 与令牌" },
+  { key: "webhooks", href: "/settings?tab=webhooks", label: "消息推送" },
 ] as const;
 
 export type SettingsTabKey = (typeof SETTINGS_TABS)[number]["key"];
@@ -24,6 +24,7 @@ export function normalizeSettingsTab(
   value: string | string[] | null | undefined,
 ): SettingsTabKey {
   const v = Array.isArray(value) ? value[0] : value;
+  if (v === "tokens") return "mcp";
   return SETTINGS_TABS.some((t) => t.key === v) ? (v as SettingsTabKey) : "assistant";
 }
 

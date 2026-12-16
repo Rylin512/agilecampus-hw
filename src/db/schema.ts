@@ -1411,3 +1411,44 @@ export const aiProposals = pgTable(
     ),
   ],
 );
+
+/**
+ * 方案 B：多用户自助绑定的出站 Webhook 订阅（飞书 / 钉钉 / 通用外部 Bot）。
+ * 严格按 userId 隔离，严禁跨用户推送。
+ */
+export const webhookSubscriptions = pgTable(
+  "webhook_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    // feishu | dingtalk | external_bot
+    channel: text("channel").notNull(),
+    webhookUrl: text("webhook_url").notNull(),
+    secret: text("secret"),
+    events: jsonb("events")
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'["proposal.created","proposal.decided","tasks.deadline_digest"]'::jsonb`),
+    enabled: boolean("enabled").notNull().default(true),
+    // ok | error
+    lastStatus: text("last_status"),
+    lastError: text("last_error"),
+    lastDeliveredAt: dbTimestamp("last_delivered_at"),
+    createdAt: dbTimestampNow("created_at").notNull(),
+    updatedAt: dbTimestampNow("updated_at").notNull(),
+  },
+  (t) => [
+    index("webhook_subscriptions_user_enabled_idx").on(t.userId, t.enabled),
+    check(
+      "webhook_subscriptions_channel_chk",
+      sql`${t.channel} in ('feishu', 'dingtalk', 'external_bot')`,
+    ),
+    check(
+      "webhook_subscriptions_last_status_chk",
+      sql`${t.lastStatus} is null or ${t.lastStatus} in ('ok', 'error')`,
+    ),
+  ],
+);

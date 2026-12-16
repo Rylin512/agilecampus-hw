@@ -26,6 +26,7 @@ import {
   type LibraryFileType,
 } from "@/lib/library/file-kind";
 import {
+  LIBRARY_PROJECT_FILTER_SHARED,
   ORIGIN_LABELS,
   type LibraryFolderView,
   type LibraryItemView,
@@ -278,6 +279,7 @@ export function LibraryBrowser({
   view,
   operations,
   timeZone,
+  projects = [],
 }: {
   scope: "personal" | "team";
   teamId?: string;
@@ -285,6 +287,7 @@ export function LibraryBrowser({
   view: LibraryView;
   operations: LibraryOperationView[];
   timeZone: string;
+  projects?: Array<{ id: string; name: string }>;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -432,6 +435,7 @@ export function LibraryBrowser({
 
   const basePath = scope === "team" ? `/teams/${teamId}/library` : "/library";
   const type = view.query.type;
+  const project = view.query.project ?? "all";
   const sort = view.query.sort;
   const dir = view.query.dir;
 
@@ -440,6 +444,7 @@ export function LibraryBrowser({
     overrides: {
       q?: string;
       type?: LibraryFileType;
+      project?: string;
       sort?: LibrarySortField;
       dir?: LibrarySortDir;
     } = {},
@@ -448,10 +453,12 @@ export function LibraryBrowser({
     if (folderId) params.set("folder", folderId);
     const q = overrides.q ?? search;
     const t = overrides.type ?? type;
+    const p = overrides.project ?? project;
     const s = overrides.sort ?? sort;
     const d = overrides.dir ?? dir;
     if (q.trim()) params.set("q", q.trim());
     if (t !== "all") params.set("type", t);
+    if (scope === "team" && p !== "all") params.set("project", p);
     if (s !== "modified") params.set("sort", s);
     if (d !== "desc") params.set("dir", d);
     const qs = params.toString();
@@ -462,6 +469,7 @@ export function LibraryBrowser({
     overrides: {
       q?: string;
       type?: LibraryFileType;
+      project?: string;
       sort?: LibrarySortField;
       dir?: LibrarySortDir;
     } = {},
@@ -1005,6 +1013,26 @@ export function LibraryBrowser({
           </select>
         </label>
 
+        {scope === "team" && (
+          <label className="flex shrink-0 items-center gap-1.5 text-xs text-ink-faint">
+            所属项目
+            <select
+              value={project}
+              onChange={(e) => navigate({ project: e.target.value })}
+              aria-label="按所属项目筛选"
+              className="ac-field min-w-[7rem] max-w-[13rem] py-1.5 text-xs"
+            >
+              <option value="all">全部项目</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+              <option value={LIBRARY_PROJECT_FILTER_SHARED}>团队通用文件</option>
+            </select>
+          </label>
+        )}
+
         <div className="relative min-w-[10rem] max-w-xl flex-1">
           <span
             aria-hidden
@@ -1071,6 +1099,13 @@ export function LibraryBrowser({
 
       <p className="text-xs text-ink-faint">
         {view.searching ? "搜索结果" : "当前文件夹"}：{folderCount} 个文件夹 · {fileCount} 个文件
+        {scope === "team" && project !== "all"
+          ? ` · ${
+              project === LIBRARY_PROJECT_FILTER_SHARED
+                ? "团队通用文件"
+                : (projects.find((p) => p.id === project)?.name ?? "指定项目")
+            }`
+          : ""}
         {view.searching && view.query.q ? ` · 关键词「${view.query.q}」` : ""}
         {view.searching && view.query.type !== "all"
           ? ` · ${LIBRARY_FILE_TYPE_LABELS[view.query.type]}`

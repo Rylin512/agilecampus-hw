@@ -19,6 +19,7 @@ import { SkillManager, type UserSkillRow } from "@/components/skill-manager";
 import { BUILTIN_SKILLS } from "@/lib/agent/skill-builtins";
 import { listMySkills } from "@/lib/skill";
 import { McpHub, type McpHubTool } from "@/components/mcp-hub";
+import { WebhookSubscriptionCenter } from "@/components/webhook-subscription-center";
 import { TokenManager, type TokenRow } from "./token-manager";
 import { normalizeSettingsTab, SETTINGS_TABS } from "../nav-items";
 
@@ -110,7 +111,7 @@ export default async function SettingsPage({
         <header className="space-y-1">
           <h1 className="font-display text-2xl font-semibold text-ink">AI配置</h1>
           <p className="text-sm text-ink-soft">
-            右侧 AI 助手的记忆与个人背景，以及供外部智能体使用的个人访问令牌与 MCP 开放控制台。
+            管理 AI 助手记忆、个人技能、MCP 与访问令牌，以及飞书 / 钉钉 / 外部 Bot 消息推送通道。
           </p>
         </header>
 
@@ -193,33 +194,22 @@ export default async function SettingsPage({
       </section>
       )}
 
-      {tab === "tokens" && (
-      <section className="space-y-4" data-tutorial="personal-tokens">
+      {tab === "mcp" && (
+      <section className="space-y-6">
         <div className="space-y-1">
-          <h2 className="font-display text-lg font-semibold text-ink">个人访问令牌</h2>
+          <h2 className="font-display text-lg font-semibold text-ink">MCP 与令牌</h2>
           <p className="text-sm text-ink-soft">
-            令牌让 Claude Code 等外部程序以你的身份访问 AgileCampus。新令牌默认是幽灵审阅：写操作只生成待你拍板的提案，
-            不直接落库。越权操作一律被拒绝，泄露即撤销。
+            管理个人访问令牌与 MCP 开放接入：新令牌默认启用幽灵审阅，写操作先生成待拍板提案，不直接落库。
           </p>
         </div>
 
-        <TokenManager
-          tokens={tokens}
-          scopeLabels={TOKEN_SCOPES.map((value) => ({ value, label: SCOPE_LABELS[value] }))}
-          defaultScopes={[...DEFAULT_TOKEN_SCOPES]}
-          baseUrl={siteUrl}
-        />
-      </section>
-      )}
-
-      {tab === "mcp" && (
-      <section className="space-y-4">
-        <div className="space-y-1">
-          <h2 className="font-display text-lg font-semibold text-ink">开放控制台</h2>
-          <p className="text-sm text-ink-soft">
-            把全平台动作以标准 MCP 工具开放给 Claude Code、Cursor、OpenCode 等外部智能体：写操作默认只变成一张待你拍板的幽灵提案，
-            先看清楚它要做什么，再决定落不落库。
-          </p>
+        <div data-tutorial="personal-tokens">
+          <TokenManager
+            tokens={tokens}
+            scopeLabels={TOKEN_SCOPES.map((value) => ({ value, label: SCOPE_LABELS[value] }))}
+            defaultScopes={[...DEFAULT_TOKEN_SCOPES]}
+            baseUrl={siteUrl}
+          />
         </div>
 
         <McpHub
@@ -231,6 +221,19 @@ export default async function SettingsPage({
             .map((p) => ({ id: p.id, name: p.name }))}
           tasks={myTasks.map((t) => ({ id: t.id, title: t.title, projectName: t.projectName }))}
         />
+      </section>
+      )}
+
+      {tab === "webhooks" && (
+      <section className="space-y-4">
+        <div className="space-y-1">
+          <h2 className="font-display text-lg font-semibold text-ink">消息推送</h2>
+          <p className="text-sm text-ink-soft">
+            配置你的飞书、钉钉或外部 Bot 接收通道，站内新提案、审批结果与临期任务将自动推送到手机端。
+          </p>
+        </div>
+
+        <WebhookSubscriptionCenter baseUrl={siteUrl} />
       </section>
       )}
     </main>
