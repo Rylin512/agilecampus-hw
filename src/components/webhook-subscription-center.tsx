@@ -709,7 +709,7 @@ export function WebhookSubscriptionCenter({ baseUrl }: { baseUrl: string }) {
       </div>
 
       {/* 底部折叠态：入站回调地址与开发者接入文档 */}
-      <details className="group border-t border-line pt-4">
+      <details className="group border-t border-line pt-4" data-tutorial="webhook-integration">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 select-none text-xs font-medium text-ink-soft transition-colors hover:text-ink [&::-webkit-details-marker]:hidden">
           <span className="inline-flex items-center gap-1.5">
             <svg
