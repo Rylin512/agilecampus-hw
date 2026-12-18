@@ -290,8 +290,8 @@ export function ProjectSkillDistillModal({
 
   const libraryHref = snapshot
     ? snapshot.folderId
-      ? `/teams/${snapshot.teamId}/library?folder=${snapshot.folderId}&fromProject=${snapshot.projectId}`
-      : `/teams/${snapshot.teamId}/library?fromProject=${snapshot.projectId}`
+      ? `/teams/${snapshot.teamId}/library?folder=${snapshot.folderId}`
+      : `/teams/${snapshot.teamId}/library`
     : null;
 
   return (

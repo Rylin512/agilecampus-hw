@@ -392,23 +392,18 @@ html[data-panel-resizing] .app-body {
   outline-offset: 2px;
 }
 
-/* —— 项目内页统一抬头：返回键在左、视图导航在右，所有子页同一套 —— */
+/* —— 项目内页统一抬头：宽屏左右同行，抽屉拉出或窄屏时视图导航自动折到标题下方 —— */
 .proj-page-head {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px 20px;
 }
-@media (max-width: 639.98px) {
-  .proj-page-head {
-    flex-wrap: wrap;
-  }
-}
 .proj-page-head-main {
   display: flex;
-  min-width: 0;
-  flex: 1 1 0;
+  flex: 1 1 260px;
+  min-width: min(100%, 260px);
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
@@ -417,9 +412,8 @@ html[data-panel-resizing] .app-body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 8px;
-  margin-left: auto;
 }
 .proj-nav-link {
   transition:

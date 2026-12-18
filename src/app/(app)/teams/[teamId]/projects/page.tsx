@@ -35,7 +35,12 @@ export default async function ProjectsPage({
 
   return (
     <main className="mx-auto max-w-2xl space-y-8 py-5 sm:py-8" data-tutorial="team-projects-page">
-      <h1 className="font-display text-2xl font-semibold text-ink">项目</h1>
+      <header className="space-y-1">
+        <Link href="/teams" className="back-link">
+          ← 我的团队
+        </Link>
+        <h1 className="font-display text-2xl font-semibold text-ink">项目</h1>
+      </header>
       <ul className="space-y-2">
         {projects.map((p) => (
           <li key={p.id}>

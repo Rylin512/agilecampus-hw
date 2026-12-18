@@ -21,8 +21,9 @@ describe("工作台资源库卡片数据", () => {
       { id: s.team.id, name: s.team.name },
     ]);
     expect(summary.personalCount).toBe(1);
-    expect(summary.teams.find((t) => t.id === s.team.id)?.itemCount).toBe(2);
-    expect(summary.totalCount).toBe(3);
+    // 2 份任务附件 + 1 份 syncTeamLibrary 自动补齐的活跃项目 SKILL.md
+    expect(summary.teams.find((t) => t.id === s.team.id)?.itemCount).toBe(3);
+    expect(summary.totalCount).toBe(4);
     expect(summary.recent.length).toBeGreaterThan(0);
     expect(
       summary.recent.some((f) => f.filename === "团队文件.txt" && f.teamName === s.team.name),

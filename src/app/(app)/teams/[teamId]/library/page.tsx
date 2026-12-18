@@ -1,14 +1,15 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { getTeamForMember } from "@/lib/team";
+import { listTeamProjects } from "@/lib/project";
 import { resolveUserTimeZone } from "@/lib/time-pref";
 import { ensureLibrary, listLibraryContents } from "@/lib/library/folders";
 import { parseLibraryQuery } from "@/lib/library/query";
 import { listLibraryOperations } from "@/lib/library/operations";
 import { syncTeamLibrary } from "@/lib/library/sync";
 import { LibraryBrowser } from "@/components/library/library-browser";
-import { BackToProjectButton } from "@/components/library/back-to-project-button";
 
 export const dynamic = "force-dynamic";
 
@@ -34,17 +35,15 @@ export default async function TeamLibraryPage({
   const sp = await searchParams;
   const folderId = one(sp.folder);
   const query = parseLibraryQuery(sp);
-  const fromProjectRaw = one(sp.fromProject);
-  const fromProject =
-    fromProjectRaw && z.uuid().safeParse(fromProjectRaw).success ? fromProjectRaw : null;
   const ref = { kind: "team" as const, teamId };
 
   await syncTeamLibrary(session.user.id, teamId, { force: true }).catch(() => {});
 
-  const [view, library, timeZone] = await Promise.all([
+  const [view, library, timeZone, teamProjects] = await Promise.all([
     listLibraryContents(session.user.id, ref, folderId, query),
     ensureLibrary(ref),
     resolveUserTimeZone(session.user.id),
+    listTeamProjects(session.user.id, teamId),
   ]);
   const operations = await listLibraryOperations(library.id, { limit: 50 });
 
@@ -52,10 +51,9 @@ export default async function TeamLibraryPage({
     <div className="mx-auto max-w-5xl space-y-4 py-5 sm:py-8">
       <div>
         <div className="flex flex-wrap items-center gap-3">
-          <a href="/teams" className="back-link">
+          <Link href="/teams" className="back-link">
             ← 我的团队
-          </a>
-          <BackToProjectButton projectId={fromProject} />
+          </Link>
         </div>
         <h1 className="mt-1 font-display text-2xl font-semibold text-ink">
           {team.name} · 资源库
@@ -71,6 +69,7 @@ export default async function TeamLibraryPage({
         view={view}
         operations={operations}
         timeZone={timeZone}
+        projects={teamProjects.map((p) => ({ id: p.id, name: p.name }))}
       />
     </div>
   );

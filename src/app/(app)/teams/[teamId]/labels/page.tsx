@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { z } from "zod";
 import { eq, sql } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
@@ -41,11 +42,16 @@ export default async function LabelsPage({
 
   return (
     <main className="mx-auto max-w-2xl space-y-6 py-5 sm:py-8">
-      <h1 className="font-display text-2xl font-semibold text-ink">{team.name} · 标签</h1>
-      <p className="text-sm text-ink-soft">
-        标签为团队共用，可贴在任意项目的任务上，用于筛选与分组。
-        {!isAdmin && "（仅团队管理员可增删改）"}
-      </p>
+      <header className="space-y-1">
+        <Link href="/teams" className="back-link">
+          ← 我的团队
+        </Link>
+        <h1 className="font-display text-2xl font-semibold text-ink">{team.name} · 标签</h1>
+        <p className="text-sm text-ink-soft">
+          标签为团队共用，可贴在任意项目的任务上，用于筛选与分组。
+          {!isAdmin && "（仅团队管理员可增删改）"}
+        </p>
+      </header>
 
       {isAdmin && <NewLabelForm teamId={teamId} />}
 

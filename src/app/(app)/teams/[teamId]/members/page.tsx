@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
@@ -44,7 +45,12 @@ export default async function MembersPage({
 
   return (
     <main className="mx-auto max-w-2xl space-y-6 py-5 sm:py-8">
-      <h1 className="font-display text-2xl font-semibold text-ink">{team.name} · 成员</h1>
+      <header className="space-y-1">
+        <Link href="/teams" className="back-link">
+          ← 我的团队
+        </Link>
+        <h1 className="font-display text-2xl font-semibold text-ink">{team.name} · 成员</h1>
+      </header>
       <ul className="space-y-2">
         {members.map((m) => (
           <MemberRow

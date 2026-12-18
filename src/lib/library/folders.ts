@@ -6,6 +6,8 @@ import {
   libraryItems,
   librarySourceLinks,
   libraryVersions,
+  taskAttachments,
+  tasks,
   users,
 } from "@/db/schema";
 import { AppError, ForbiddenError } from "@/lib/errors";
@@ -16,6 +18,7 @@ import { recordLibraryOperation } from "./operations";
 import { deleteLibraryItem } from "./versions";
 import {
   DEFAULT_FOLDER_NAMES,
+  LIBRARY_PROJECT_FILTER_SHARED,
   type DefaultFolderKey,
   type LibraryBreadcrumb,
   type LibraryFolderView,
@@ -133,6 +136,7 @@ export async function listLibraryContents(
   ref: LibraryRef,
   folderId?: string | null,
   query: LibraryQuery = {},
+  projectFilter?: string,
 ): Promise<LibraryView> {
   const library = await ensureLibrary(ref);
   const access = await getLibraryAccess(actorId, ref);
@@ -140,6 +144,8 @@ export async function listLibraryContents(
 
   const q = (query.q ?? "").trim();
   const type = query.type ?? "all";
+  const rawProject = projectFilter ?? query.project ?? "all";
+  const project = ref.kind === "team" && rawProject ? rawProject : "all";
   const sort = query.sort ?? "modified";
   const dir = query.dir ?? "desc";
   const searching = q.length > 0 || type !== "all";
@@ -199,15 +205,92 @@ export async function listLibraryContents(
       : [];
   const includeRootItems = currentId === null;
 
-  const countRows = await db
-    .select({
-      folderId: libraryItems.folderId,
-      count: sql<number>`count(*)::int`,
-    })
-    .from(libraryItems)
-    .where(eq(libraryItems.libraryId, library.id))
-    .groupBy(libraryItems.folderId);
-  const countMap = new Map(countRows.map((c) => [c.folderId, Number(c.count)]));
+  // 团队资源库按项目筛选（零 Schema 改动）：通过 library_source_links 批量反查 itemId → projectId
+  let itemProjectMap: Map<string, string> | null = null;
+  if (ref.kind === "team" && project !== "all") {
+    itemProjectMap = new Map<string, string>();
+    const projectLinks = await db
+      .select({
+        itemId: librarySourceLinks.itemId,
+        sourceType: librarySourceLinks.sourceType,
+        sourceId: librarySourceLinks.sourceId,
+      })
+      .from(librarySourceLinks)
+      .where(
+        and(
+          eq(librarySourceLinks.libraryId, library.id),
+          inArray(librarySourceLinks.sourceType, ["project_skill", "task_attachment"]),
+        ),
+      );
+
+    const attachmentIds: string[] = [];
+    const attachmentToItems = new Map<string, string[]>();
+    for (const link of projectLinks) {
+      if (link.sourceType === "project_skill") {
+        itemProjectMap.set(link.itemId, link.sourceId);
+      } else if (link.sourceType === "task_attachment") {
+        attachmentIds.push(link.sourceId);
+        const list = attachmentToItems.get(link.sourceId);
+        if (list) list.push(link.itemId);
+        else attachmentToItems.set(link.sourceId, [link.itemId]);
+      }
+    }
+
+    if (attachmentIds.length > 0) {
+      const attachmentRows = await db
+        .select({
+          attachmentId: taskAttachments.id,
+          projectId: tasks.projectId,
+        })
+        .from(taskAttachments)
+        .innerJoin(tasks, eq(taskAttachments.taskId, tasks.id))
+        .where(inArray(taskAttachments.id, [...new Set(attachmentIds)]));
+      for (const row of attachmentRows) {
+        const linkedItemIds = attachmentToItems.get(row.attachmentId);
+        if (!linkedItemIds) continue;
+        for (const itemId of linkedItemIds) {
+          if (!itemProjectMap.has(itemId)) {
+            itemProjectMap.set(itemId, row.projectId);
+          }
+        }
+      }
+    }
+  }
+
+  const matchesProject = (itemId: string): boolean => {
+    if (!itemProjectMap) return true;
+    const ownerProjectId = itemProjectMap.get(itemId);
+    if (project === LIBRARY_PROJECT_FILTER_SHARED) {
+      return ownerProjectId === undefined;
+    }
+    return ownerProjectId === project;
+  };
+
+  let countMap: Map<string | null, number>;
+  if (itemProjectMap) {
+    const allLibItems = await db
+      .select({
+        id: libraryItems.id,
+        folderId: libraryItems.folderId,
+      })
+      .from(libraryItems)
+      .where(eq(libraryItems.libraryId, library.id));
+    countMap = new Map<string | null, number>();
+    for (const row of allLibItems) {
+      if (!matchesProject(row.id)) continue;
+      countMap.set(row.folderId, (countMap.get(row.folderId) ?? 0) + 1);
+    }
+  } else {
+    const countRows = await db
+      .select({
+        folderId: libraryItems.folderId,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(libraryItems)
+      .where(eq(libraryItems.libraryId, library.id))
+      .groupBy(libraryItems.folderId);
+    countMap = new Map(countRows.map((c) => [c.folderId, Number(c.count)]));
+  }
 
   const folderRows = searching
     ? allFolders.filter(
@@ -239,6 +322,7 @@ export async function listLibraryContents(
           );
 
   const filteredItems = itemRows.filter((item) => {
+    if (!matchesProject(item.id)) return false;
     if (lowerQ && !item.filename.toLowerCase().includes(lowerQ)) return false;
     if (type !== "all" && libraryFileType(item.filename, item.mimeType) !== type) return false;
     return true;
@@ -361,7 +445,7 @@ export async function listLibraryContents(
     folders,
     items,
     canEdit: access.canEdit,
-    query: { q, type, sort, dir },
+    query: { q, type, project, sort, dir },
     searching,
   };
 }
