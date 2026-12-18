@@ -58,7 +58,7 @@ export function TutorialModal({
           >
             <span className="text-sm font-semibold">快速版教程</span>
             <span className="text-[11px] font-normal text-ink-soft">
-              共 {TOUR_STEP_COUNTS.quick} 步 · 工作台、幽灵卡片、群聊、资源库与 AI 配置
+              共 {TOUR_STEP_COUNTS.quick} 步 · 工作台、任务项目、幽灵卡片、群聊、资源库、AI 助手与消息推送
             </span>
           </button>
           <button
