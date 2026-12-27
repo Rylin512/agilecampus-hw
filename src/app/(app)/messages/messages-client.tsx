@@ -69,6 +69,7 @@ import {
   searchAddUserAction,
   sendGroupMessageAction,
   sendMessageAction,
+  setGroupAiSentinelAction,
 } from "./actions";
 import { decideApprovalAction } from "@/app/(app)/dashboard/actions";
 import {
@@ -170,6 +171,7 @@ function conversationSignature(c: UnifiedConversation): string {
     c.lastAt ?? "",
     c.unread,
     c.memberCount,
+    c.aiSentinelEnabled ? "1" : "0",
     c.lastMine ? "1" : "0",
     c.lastSenderName ?? "",
   ].join("|");
@@ -573,6 +575,7 @@ export function MessagesClient({
   const [inviting, setInviting] = useState(false);
   const [groupOpBusy, setGroupOpBusy] = useState(false);
   const [groupOpError, setGroupOpError] = useState("");
+  const [sentinelBusy, setSentinelBusy] = useState(false);
   const [responding, setResponding] = useState(false); // 正在处理某条邀请
 
   // 群文件：列表 + 存入资源库弹层
@@ -1653,6 +1656,90 @@ export function MessagesClient({
     </button>
   ) : null;
 
+  // 整页模式下的紧凑「切换为浮窗」图标按钮：收进右侧聊天顶栏最右，释放主窗口顶部高度
+  const pageFloatToggle =
+    variant === "page" && panel ? (
+      <button
+        type="button"
+        onClick={() => {
+          writeHandoffFromSelection(selection);
+          panel.switchMode();
+        }}
+        className="message-float-btn grid h-7 w-7 shrink-0 place-items-center rounded-full text-ink-soft transition-colors"
+        title="切换为浮窗"
+        aria-label="切换为浮窗"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          className="h-3.5 w-3.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M15 4v16" />
+        </svg>
+      </button>
+    ) : null;
+
+  async function toggleGroupAiSentinel() {
+    if (!group || sentinelBusy) return;
+    const targetGroupId = group.id;
+    const prevEnabled = group.aiSentinelEnabled;
+    const nextEnabled = !prevEnabled;
+    setSentinelBusy(true);
+    setNotice("");
+    setGroup((curr) =>
+      curr && curr.id === targetGroupId
+        ? { ...curr, aiSentinelEnabled: nextEnabled }
+        : curr,
+    );
+    setConvs((prev) =>
+      prev.map((c) =>
+        c.kind === "group" && c.groupId === targetGroupId
+          ? { ...c, aiSentinelEnabled: nextEnabled }
+          : c,
+      ),
+    );
+    try {
+      const r = await setGroupAiSentinelAction(targetGroupId, nextEnabled).catch(NET_FAIL);
+      if (!r.ok) {
+        setGroup((curr) =>
+          curr && curr.id === targetGroupId
+            ? { ...curr, aiSentinelEnabled: prevEnabled }
+            : curr,
+        );
+        setConvs((prev) =>
+          prev.map((c) =>
+            c.kind === "group" && c.groupId === targetGroupId
+              ? { ...c, aiSentinelEnabled: prevEnabled }
+              : c,
+          ),
+        );
+        setNotice(r.error || "切换 AI 听诊失败");
+        return;
+      }
+      const confirmed = r.data.aiSentinelEnabled;
+      setGroup((curr) =>
+        curr && curr.id === targetGroupId
+          ? { ...curr, aiSentinelEnabled: confirmed }
+          : curr,
+      );
+      setConvs((prev) =>
+        prev.map((c) =>
+          c.kind === "group" && c.groupId === targetGroupId
+            ? { ...c, aiSentinelEnabled: confirmed }
+            : c,
+        ),
+      );
+    } finally {
+      setSentinelBusy(false);
+    }
+  }
+
   const dmRows = convs.filter((c): c is DmConversation & { kind: "dm" } => c.kind === "dm");
   const dmPeers: DmPeer[] = dmRows.map((c) => ({
     id: c.peerId,
@@ -1964,7 +2051,7 @@ export function MessagesClient({
           }}
         />
       )}
-      {variant === "panel" ? (
+      {variant === "panel" && (
         // 浮窗自己的头部条：左「消息」，右侧模式切换与关闭。
         // 以前这里只有一枚靠右的「切换为整页」，独占一行、左边全空，
         // 抽屉顶部于是空出两条留白；现在头部条贴住抽屉上沿，两栏内容顶到边。
@@ -2010,8 +2097,6 @@ export function MessagesClient({
             </button>
           )}
         </header>
-      ) : (
-        modeToggle && <div className="message-mode-toggle mb-2 flex justify-end">{modeToggle}</div>
       )}
       {notice && (
         <div
@@ -2365,7 +2450,7 @@ export function MessagesClient({
         >
           {selection?.kind === "dm" && peer ? (
             <>
-              <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+              <header className="flex min-w-0 shrink-0 items-center gap-2 border-b border-line px-4 py-3">
                 <button
                   type="button"
                   onClick={closePane}
@@ -2376,12 +2461,20 @@ export function MessagesClient({
                 </button>
                 <Avatar name={peer.name} url={peer.avatarUrl} className="h-8 w-8 shrink-0" />
                 <span
-                  className="min-w-0 max-w-full truncate text-sm font-semibold text-ink"
+                  className="min-w-0 flex-1 truncate text-sm font-semibold text-ink"
                   title={peer.name}
                 >
                   {peer.name}
                 </span>
-                <IdentityBadge identity={peer.identity} className="ml-auto shrink-0" />
+                <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-1.5">
+                  <IdentityBadge identity={peer.identity} className="shrink-0" />
+                  {pageFloatToggle && (
+                    <>
+                      <span aria-hidden className="message-head-divider" />
+                      {pageFloatToggle}
+                    </>
+                  )}
+                </div>
               </header>
 
 
@@ -2440,7 +2533,7 @@ export function MessagesClient({
             </>
           ) : selection?.kind === "group" ? (
             <>
-              <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+              <header className="flex min-w-0 shrink-0 items-center gap-2 border-b border-line px-4 py-3">
                 <button
                   type="button"
                   onClick={closePane}
@@ -2450,38 +2543,83 @@ export function MessagesClient({
                   ←
                 </button>
                 <Avatar name={group?.name ?? "?"} className="h-8 w-8 shrink-0" />
-                <span
-                  className="min-w-0 max-w-full truncate text-sm font-semibold text-ink"
-                  title={group?.name}
-                >
-                  {group?.name ?? "…"}
-                </span>
-                {group && (
-                  <>
-                    <span className="message-member-count shrink-0 text-xs text-ink-faint">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <span
+                    className="min-w-0 truncate text-sm font-semibold text-ink"
+                    title={group?.name}
+                  >
+                    {group?.name ?? "…"}
+                  </span>
+                  {group && (
+                    <span className="message-member-count shrink-0 whitespace-nowrap text-xs text-ink-faint">
                       {group.memberCount} 人
                     </span>
-                    {/* 群管理（邀请/踢人/退群/解散）入口：给个明确的按键，别让人靠猜「N 人」找入口 */}
-                    <div className="message-head-actions ml-auto flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setMembersOpen((v) => !v)}
-                        className={`ac-btn-ghost shrink-0 whitespace-nowrap px-2.5 py-1 text-xs ${membersOpen ? "is-active" : ""}`}
-                        title="成员与群管理"
-                      >
-                        群管理
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void toggleGroupFiles()}
-                        data-tutorial="messages-group-files"
-                        className={`ac-btn-ghost shrink-0 whitespace-nowrap px-2.5 py-1 text-xs ${groupFilesOpen ? "is-active" : ""}`}
-                        title="查看并同步群文件到资源库"
-                      >
-                        群文件
-                      </button>
-                    </div>
-                  </>
+                  )}
+                </div>
+                {(group || pageFloatToggle) && (
+                  <div className="message-head-actions ml-auto flex shrink-0 flex-nowrap items-center gap-1.5">
+                    {group && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={sentinelBusy}
+                          aria-pressed={group.aiSentinelEnabled}
+                          aria-label={
+                            group.aiSentinelEnabled
+                              ? "AI 听诊已开启（点击暂停监听）"
+                              : "AI 听诊已关闭（点击重新开启）"
+                          }
+                          title={
+                            group.aiSentinelEnabled
+                              ? "AI 听诊已开启（点击暂停监听）"
+                              : "AI 听诊已关闭（点击重新开启）"
+                          }
+                          onClick={() => void toggleGroupAiSentinel()}
+                          className={`message-sentinel-toggle inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                            group.aiSentinelEnabled ? "is-on" : "is-off"
+                          }`}
+                        >
+                          <span aria-hidden className="message-sentinel-dot" />
+                          <svg
+                            viewBox="0 0 24 24"
+                            className="h-3.5 w-3.5 shrink-0"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.7"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden
+                          >
+                            <path d="M4 12h3l2.2-5.5L13.6 18 16.5 12H20" />
+                          </svg>
+                          <span>AI 听诊</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMembersOpen((v) => !v)}
+                          className={`ac-btn-ghost shrink-0 whitespace-nowrap px-2.5 py-1 text-xs ${membersOpen ? "is-active" : ""}`}
+                          title="成员与群管理"
+                        >
+                          群管理
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void toggleGroupFiles()}
+                          data-tutorial="messages-group-files"
+                          className={`ac-btn-ghost shrink-0 whitespace-nowrap px-2.5 py-1 text-xs ${groupFilesOpen ? "is-active" : ""}`}
+                          title="查看并同步群文件到资源库"
+                        >
+                          群文件
+                        </button>
+                      </>
+                    )}
+                    {pageFloatToggle && (
+                      <>
+                        {group && <span aria-hidden className="message-head-divider" />}
+                        {pageFloatToggle}
+                      </>
+                    )}
+                  </div>
                 )}
               </header>
 
@@ -2792,18 +2930,18 @@ export function MessagesClient({
             </>
           ) : selection?.kind === "system" ? (
             <>
-              <header className="flex items-center gap-2 border-b border-line px-4 py-3">
+              <header className="flex min-w-0 shrink-0 items-center gap-2 border-b border-line px-4 py-3">
                 <button
                   type="button"
                   onClick={closePane}
-                  className="chat-back back-circle text-sm text-ink-soft hover:text-primary sm:hidden"
+                  className="chat-back back-circle shrink-0 text-sm text-ink-soft hover:text-primary sm:hidden"
                   aria-label="返回消息列表"
                 >
                   ←
                 </button>
                 <span
                   aria-hidden
-                  className="grid h-8 w-8 place-items-center rounded-full bg-primary-soft text-primary"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary-soft text-primary"
                 >
                   <svg
                     viewBox="0 0 24 24"
@@ -2819,10 +2957,18 @@ export function MessagesClient({
                     <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
                   </svg>
                 </span>
-                <span className="min-w-0 truncate text-sm font-semibold text-ink">系统消息</span>
-                <span className="chat-head-hint ml-auto text-xs text-ink-faint">
-                  审批申请与结果
-                </span>
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">系统消息</span>
+                <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-1.5">
+                  <span className="chat-head-hint whitespace-nowrap text-xs text-ink-faint">
+                    审批申请与结果
+                  </span>
+                  {pageFloatToggle && (
+                    <>
+                      <span aria-hidden className="message-head-divider" />
+                      {pageFloatToggle}
+                    </>
+                  )}
+                </div>
               </header>
 
               {/* 系统消息只是通知流：没有输入框，审批人可直接通过/拒绝并填写拒绝原因 */}
@@ -2862,7 +3008,10 @@ export function MessagesClient({
               </div>
             </>
           ) : (
-            <div className="message-empty grid flex-1 place-items-center text-sm text-ink-faint">
+            <div className="message-empty relative grid flex-1 place-items-center text-sm text-ink-faint">
+              {pageFloatToggle && (
+                <div className="absolute right-3.5 top-3.5">{pageFloatToggle}</div>
+              )}
               <div className="message-empty-card">
                 <span className="message-empty-icon text-primary" aria-hidden>
                   <svg

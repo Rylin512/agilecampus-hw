@@ -400,11 +400,7 @@
   line-height: 1.75;
 }
 .messages-page {
-  padding-top: 0.25rem;
-}
-/* 消息整页顶部的模式切换按钮：悬浮在卡片右上方 */
-.messages-page > .mb-2 {
-  margin-bottom: 0.75rem;
+  padding-top: 0;
 }
 
 @keyframes soft-msg-in {
@@ -436,10 +432,10 @@
    这里只负责把同一套 DOM 重新排版。
    ============================================================ */
 
-/* —— 整页外壳：一张浮起的大白卡 —— */
+/* —— 整页外壳：一张浮起的大白卡（顶部外栏已移除，释放高度全部让给消息流） —— */
 .messages-shell-page {
-  height: calc(100dvh - var(--app-topbar-h, 4rem) - 5.25rem);
-  min-height: 520px;
+  height: calc(100dvh - var(--app-topbar-h, 4rem) - 2.25rem);
+  min-height: 540px;
   border: 0;
   border-radius: 1.75rem;
   background: var(--color-surface);
@@ -612,6 +608,63 @@
 .message-head-actions {
   min-width: 0;
 }
+.message-head-divider {
+  width: 1px;
+  height: 16px;
+  flex-shrink: 0;
+  background: var(--color-line);
+  margin-inline: 2px;
+}
+.message-float-btn {
+  background: var(--color-canvas);
+  color: var(--color-ink-soft);
+}
+.message-float-btn:hover {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+.message-sentinel-toggle {
+  line-height: 1.25;
+}
+.message-sentinel-toggle.is-on {
+  background: var(--color-primary-soft);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, transparent);
+  color: var(--color-primary);
+}
+.message-sentinel-toggle.is-on:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-primary-soft) 80%, var(--color-primary) 20%);
+  border-color: color-mix(in srgb, var(--color-primary) 42%, transparent);
+}
+.message-sentinel-toggle.is-off {
+  background: var(--color-canvas);
+  border: 1px solid var(--color-line);
+  color: var(--color-ink-faint);
+}
+.message-sentinel-toggle.is-off:hover:not(:disabled) {
+  background: var(--color-sunken);
+  color: var(--color-ink-soft);
+}
+.message-sentinel-toggle:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.message-sentinel-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  transition:
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.message-sentinel-toggle.is-on .message-sentinel-dot {
+  background: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+.message-sentinel-toggle.is-off .message-sentinel-dot {
+  background: var(--color-ink-faint);
+  opacity: 0.55;
+}
 
 .message-thread {
   margin: 0 12px 12px;
@@ -763,16 +816,9 @@
   color: var(--color-ink-faint);
 }
 
-/* 整页右上角的「切换为浮窗」：白色胶囊，不再压在纸面上 */
-.message-mode-toggle button {
-  border-radius: 999px;
-  background: var(--color-surface);
-  box-shadow: 0 10px 24px -20px rgba(100, 116, 139, 0.6);
-}
-
 @media (max-width: 639.98px) {
   .messages-shell-page {
-    height: calc(100dvh - var(--app-topbar-h, 4rem) - 4.25rem);
+    height: calc(100dvh - var(--app-topbar-h, 4rem) - 1.75rem);
     border-radius: 1.5rem;
   }
   .messages-shell-page > .message-sidebar,
@@ -943,4 +989,47 @@ html[data-ui="glass"] .agent-composer-input:focus {
   background: rgba(255, 255, 255, 0.09);
   border-color: rgba(228, 184, 99, 0.55);
   box-shadow: 0 0 0 3px rgba(228, 184, 99, 0.16);
+}
+
+/* 群聊顶栏分隔线、紧凑浮窗按钮与 AI 听诊开关（暗夜玻璃：香槟金高亮 / 微透暗灰关闭） */
+html[data-ui="glass"] .message-head-divider {
+  background: rgba(255, 255, 255, 0.14);
+}
+html[data-ui="glass"] .message-float-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--color-ink-soft);
+}
+html[data-ui="glass"] .message-float-btn:hover {
+  background: rgba(228, 184, 99, 0.16);
+  border-color: rgba(228, 184, 99, 0.42);
+  color: var(--color-champagne);
+}
+html[data-ui="glass"] .message-sentinel-toggle.is-on {
+  background: rgba(228, 184, 99, 0.16);
+  border: 1px solid rgba(228, 184, 99, 0.42);
+  color: var(--color-champagne);
+}
+html[data-ui="glass"] .message-sentinel-toggle.is-on:hover:not(:disabled) {
+  background: rgba(228, 184, 99, 0.24);
+  border-color: rgba(228, 184, 99, 0.58);
+}
+html[data-ui="glass"] .message-sentinel-toggle.is-on .message-sentinel-dot {
+  background: var(--color-champagne);
+  box-shadow: 0 0 8px rgba(228, 184, 99, 0.65);
+}
+html[data-ui="glass"] .message-sentinel-toggle.is-off {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(226, 232, 240, 0.72);
+}
+html[data-ui="glass"] .message-sentinel-toggle.is-off:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--color-ink);
+}
+html[data-ui="glass"] .message-sentinel-toggle.is-off .message-sentinel-dot {
+  background: rgba(148, 163, 184, 0.65);
+  box-shadow: none;
+  opacity: 1;
 }

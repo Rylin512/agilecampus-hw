@@ -104,12 +104,12 @@ describe("项目 Skill 资产化与群聊双写联动", () => {
     expect(v2Text).toContain("### 数据库开发迁移规范");
     expect(v2Text).toContain("`npm run db:push`");
 
-    // 限时回滚：删除 skills 行 + SKILL.md 恢复到 v1 骨架（以 v3 留痕）
+    // 限时回滚：删除 skills 行 + SKILL.md 恢复到 v1 骨架（以 v3 留痕）+ 原提案复位为 pending
     const rolled = await decideProposal(s.student.id, proposal.id, {
       action: "rollback",
       channel: "group_chat",
     });
-    expect(rolled.proposal.status).toBe("rolled_back");
+    expect(rolled.proposal.status).toBe("pending");
 
     const skillsAfter = await db.select().from(skills).where(eq(skills.userId, s.student.id));
     expect(skillsAfter).toHaveLength(0);
@@ -128,6 +128,20 @@ describe("项目 Skill 资产化与群聊双写联动", () => {
       .where(eq(libraryOperations.itemId, ensured.item.id));
     expect(ops.map((o) => o.type)).toContain("skill_appended");
     expect(ops.map((o) => o.type)).toContain("skill_rollback");
+
+    // 复位后再次采纳：sourceKey 已释放，应重新写入 SKILL.md v4 而不被防重跳过
+    const recommitted = await decideProposal(s.student.id, proposal.id, {
+      action: "commit",
+      channel: "group_chat",
+    });
+    expect(recommitted.proposal.status).toBe("committed");
+    const [itemRecommitted] = await db
+      .select()
+      .from(libraryItems)
+      .where(eq(libraryItems.id, ensured.item.id));
+    expect(itemRecommitted.currentVersion).toBe(4);
+    const v4Text = (await readBlob(itemRecommitted.currentStorageKey)).toString("utf8");
+    expect(v4Text).toContain("### 数据库开发迁移规范");
   });
 
   it("蒸馏保存受乐观版本锁保护，且 teacher 角色严格只读", async () => {

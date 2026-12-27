@@ -176,6 +176,7 @@ export function serializeProposalRow(
     panguAuditStatus: row.panguAuditStatus as PanguAuditStatus,
     panguAuditNote: row.panguAuditNote,
     operations: (Array.isArray(row.operationsJson) ? row.operationsJson : []) as ProposalOperation[],
+    hasManualEdits: row.originalOperationsJson !== null && row.originalOperationsJson !== undefined,
     beforeSnapshot: (row.beforeSnapshotJson ?? null) as ProposalBeforeSnapshot | null,
     guardrailReport: (row.guardrailReportJson ?? defaultStubGuardrailReport()) as GuardrailReport,
     decidedById: row.decidedById,

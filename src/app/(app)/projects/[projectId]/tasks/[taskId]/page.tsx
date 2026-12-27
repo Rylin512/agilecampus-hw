@@ -60,11 +60,16 @@ export default async function TaskDetailPage({
   // teacher 只读，无须成员表（仅子任务添加表单用）
   const members = canWrite ? await listTeamMembers(access.project.teamId) : [];
 
-  // 父任务与后置任务的标题，合并一次查询
+  // 父任务、前置任务与后置任务的标题，合并一次查询
+  const predecessorIds = dependencies
+    .filter((d) => d.successorId === taskId)
+    .map((d) => d.predecessorId);
   const successorIds = dependencies
     .filter((d) => d.predecessorId === taskId)
     .map((d) => d.successorId);
-  const titleIds = [...new Set([task.parentTaskId, ...successorIds].filter(Boolean))] as string[];
+  const titleIds = [
+    ...new Set([task.parentTaskId, ...predecessorIds, ...successorIds].filter(Boolean)),
+  ] as string[];
   const titleMap = titleIds.length
     ? new Map(
         (
@@ -99,6 +104,11 @@ export default async function TaskDetailPage({
           .orderBy(tasksTable.sortOrder),
       ])
     : [[], []];
+  const predecessors = predecessorIds.map((pid) => ({
+    id: pid,
+    title: titleMap.get(pid)?.title ?? "未知任务",
+    parentTaskId: titleMap.get(pid)?.parentTaskId ?? null,
+  }));
   const successors = successorIds.map((sid) => ({
     id: sid,
     title: titleMap.get(sid)?.title ?? "未知任务",
@@ -189,6 +199,7 @@ export default async function TaskDetailPage({
         }}
         canWrite={canWrite}
         milestoneTitle={milestoneTitle}
+        predecessors={predecessors}
         successors={successors}
         members={members}
         milestones={milestones.map((m) => ({ id: m.id, name: m.title }))}

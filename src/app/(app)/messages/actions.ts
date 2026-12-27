@@ -29,6 +29,7 @@ import {
   openGroupConversation,
   respondToGroupInvite,
   sendGroupMessage,
+  setGroupAiSentinel,
   type GroupInfo,
   type GroupInviteView,
   type GroupMessageView,
@@ -290,6 +291,17 @@ export async function dissolveGroupAction(groupId: string): Promise<Result<null>
     await dissolveGroup(userId, parsed.data);
     return null;
   });
+}
+
+export async function setGroupAiSentinelAction(
+  groupId: string,
+  enabled: boolean,
+): Promise<Result<{ groupId: string; aiSentinelEnabled: boolean }>> {
+  const parsedId = groupIdSchema.safeParse(groupId);
+  if (!parsedId.success) return fail("群聊不存在或已解散");
+  const parsedEnabled = z.boolean().safeParse(enabled);
+  if (!parsedEnabled.success) return fail("参数无效");
+  return withUser((userId) => setGroupAiSentinel(userId, parsedId.data, parsedEnabled.data));
 }
 
 // —— 系统消息（审批通知）：列表 / 已读 / 审批详情 ——

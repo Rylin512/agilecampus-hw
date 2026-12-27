@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type {
   PanguAuditStatus,
   ProposalOperation,
@@ -7,6 +8,8 @@ import type {
   ProposalView,
 } from "@/lib/proposals/types";
 import { IconChat, IconRadar, IconShield, IconTerminal } from "./ghost-icons";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const STATUS_LABEL: Record<string, string> = {
   todo: "待办",
@@ -216,14 +219,40 @@ export function GhostTaskCard({
         </span>
       </div>
 
-      {/* 第 2 层：标题（最多 2 行）+ 单行极淡中性灰 Diff 摘要条 */}
-      <p className="mt-1.5 line-clamp-2 text-[13px] font-medium leading-snug text-ink">
-        {proposal.title}
-      </p>
-      {diffSummary && (
-        <p className="ghost-diff-strip mt-2" title={diffSummary}>
-          {diffSummary}
-        </p>
+      {/* 第 2 层：标题（最多 2 行）+ 单行极淡中性灰 Diff 摘要条 —— 真实提案点击进详情页，演示假数据直接开体检弹窗防 404 */}
+      {UUID_RE.test(proposal.id) ? (
+        <Link
+          href={`/projects/${proposal.projectId}/proposals/${proposal.id}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="group/ghost-link mt-1.5 block focus:outline-none"
+          title="点击查看并编辑幽灵提案详情"
+        >
+          <p className="line-clamp-2 text-[13px] font-medium leading-snug text-ink transition-colors group-hover/ghost-link:text-primary">
+            {proposal.title}
+          </p>
+          {diffSummary && (
+            <p className="ghost-diff-strip mt-2" title={diffSummary}>
+              {diffSummary}
+            </p>
+          )}
+        </Link>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onInspect(proposal)}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="group/ghost-link mt-1.5 block w-full text-left focus:outline-none"
+          title="点击查看 6 维确定性护栏体检"
+        >
+          <p className="line-clamp-2 text-[13px] font-medium leading-snug text-ink transition-colors group-hover/ghost-link:text-primary">
+            {proposal.title}
+          </p>
+          {diffSummary && (
+            <p className="ghost-diff-strip mt-2" title={diffSummary}>
+              {diffSummary}
+            </p>
+          )}
+        </button>
       )}
 
       {/* 第 3 层：体检与操作合体底栏 */}

@@ -29,6 +29,7 @@ export function TaskOverview({
   task,
   canWrite,
   milestoneTitle,
+  predecessors,
   successors,
   members,
   milestones,
@@ -41,6 +42,7 @@ export function TaskOverview({
   task: TaskOverviewData;
   canWrite: boolean;
   milestoneTitle: string | null;
+  predecessors: { id: string; title: string; parentTaskId: string | null }[];
   successors: { id: string; title: string; parentTaskId: string | null }[];
   members: { id: string; name: string }[];
   milestones: { id: string; name: string }[];
@@ -63,6 +65,7 @@ export function TaskOverview({
         <EditTaskForm
           projectId={projectId}
           task={task}
+          predecessors={predecessors}
           successors={successors}
           members={members}
           milestones={milestones}
@@ -117,6 +120,28 @@ export function TaskOverview({
               <Prop label="里程碑" value={milestoneTitle ?? "无里程碑"} />
               <Prop label="起始日" value={task.startDate ?? "—"} />
               <Prop label="截止日" value={task.dueDate ?? "—"} />
+              <div className="col-span-2 sm:col-span-3">
+                <h3 className="text-xs font-medium text-ink-soft">前置任务</h3>
+                {predecessors.length === 0 ? (
+                  <p className="mt-1 text-sm text-ink-faint">无</p>
+                ) : (
+                  <ul className="mt-1 space-y-0.5">
+                    {predecessors.map((p) => (
+                      <li key={p.id} className="flex items-center gap-1.5">
+                        <Link
+                          href={`/projects/${projectId}/tasks/${p.id}`}
+                          className="text-sm text-primary underline"
+                        >
+                          {p.title}
+                        </Link>
+                        {p.parentTaskId !== task.parentTaskId && (
+                          <span className="ac-badge bg-high-soft text-high">跨层级</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
               <div className="col-span-2 sm:col-span-3">
                 <h3 className="text-xs font-medium text-ink-soft">后置任务</h3>
                 {successors.length === 0 ? (
@@ -174,6 +199,7 @@ export function TaskOverview({
 function EditTaskForm({
   projectId,
   task,
+  predecessors,
   successors,
   members,
   milestones,
@@ -185,6 +211,7 @@ function EditTaskForm({
 }: {
   projectId: string;
   task: TaskOverviewData;
+  predecessors: { id: string; title: string; parentTaskId: string | null }[];
   successors: { id: string; title: string; parentTaskId: string | null }[];
   members: { id: string; name: string }[];
   milestones: { id: string; name: string }[];
@@ -216,10 +243,14 @@ function EditTaskForm({
   // 勾选框按 name 聚合多值提交，与 getAll("labelIds"/"successorIds") 口径一致；
   // 全不勾 = 提交空数组，服务端即清空，语义与 select multiple 相同
   const labelIdSet = new Set(task.labels.map((l) => l.id));
+  const predecessorIdSet = new Set(predecessors.map((p) => p.id));
   const successorIdSet = new Set(successors.map((s) => s.id));
   // 依赖只允许同级：同一父任务下的兄弟（顶层任务彼此同级）
-  const successorCandidates = allTasks.filter(
+  const siblingCandidates = allTasks.filter(
     (t) => t.id !== task.id && t.parentTaskId === task.parentTaskId,
+  );
+  const crossLevelPredecessors = predecessors.filter(
+    (p) => p.parentTaskId !== task.parentTaskId,
   );
   const crossLevelSuccessors = successors.filter(
     (s) => s.parentTaskId !== task.parentTaskId,
@@ -241,6 +272,7 @@ function EditTaskForm({
       <form action={updateFormAction} className="space-y-2.5">
         <input type="hidden" name="taskId" value={task.id} />
         <input type="hidden" name="projectId" value={projectId} />
+        <input type="hidden" name="predecessorFieldPresent" value="1" />
 
         <Field label="标题">
           <input name="title" defaultValue={task.title} className="ac-field text-sm" />
@@ -319,6 +351,36 @@ function EditTaskForm({
           </Field>
         )}
 
+        <Field label="前置任务（仅同级，可多选）">
+          <p className="text-[11px] text-ink-faint">
+            当前任务依赖的前置任务；只能选择与当前任务同级的任务。
+          </p>
+          {crossLevelPredecessors.length > 0 && (
+            <p className="rounded border border-high/40 bg-high-soft px-2 py-1 text-xs text-high">
+              检测到 {crossLevelPredecessors.length} 个历史跨层级前置任务：
+              {crossLevelPredecessors.map((p) => p.title).join("、")}。
+            </p>
+          )}
+          {siblingCandidates.length === 0 ? (
+            <p className="text-sm text-ink-faint">暂无可选的同级任务</p>
+          ) : (
+            <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+              {siblingCandidates.map((t) => (
+                <label key={t.id} className="flex items-center gap-1.5 text-sm text-ink">
+                  <input
+                    type="checkbox"
+                    name="predecessorIds"
+                    value={t.id}
+                    defaultChecked={predecessorIdSet.has(t.id)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  {t.title}
+                </label>
+              ))}
+            </div>
+          )}
+        </Field>
+
         <Field label="后置任务（仅同级，可多选）">
           <p className="text-[11px] text-ink-faint">
             只能选择与当前任务属于同一父任务的任务；顶层任务彼此同级。
@@ -330,11 +392,11 @@ function EditTaskForm({
               它们不在下方候选中；新增或取消同级后置并保存后会被移除，只改其他字段不受影响。
             </p>
           )}
-          {successorCandidates.length === 0 ? (
+          {siblingCandidates.length === 0 ? (
             <p className="text-sm text-ink-faint">暂无可选的同级任务</p>
           ) : (
             <div className="flex flex-wrap gap-x-3 gap-y-1.5">
-              {successorCandidates.map((t) => (
+              {siblingCandidates.map((t) => (
                 <label key={t.id} className="flex items-center gap-1.5 text-sm text-ink">
                   <input
                     type="checkbox"

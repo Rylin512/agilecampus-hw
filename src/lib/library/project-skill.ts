@@ -431,11 +431,12 @@ export async function appendSkillToProjectFile(input: {
   }
 }
 
-/** 提案 30s 限时回滚：以追加新版本方式安全恢复到前置版本，保留完整审计链 */
+/** 提案 30s 限时回滚：以追加新版本方式安全恢复到前置版本，保留完整审计链并释放 sourceKey 供再次采纳 */
 export async function rollbackProjectSkillFile(input: {
   actorId: string;
   itemId: string;
   rollbackToVersion: number;
+  appendedVersion?: number;
 }): Promise<void> {
   const [target] = await db
     .select()
@@ -449,6 +450,24 @@ export async function rollbackProjectSkillFile(input: {
   if (!target) return;
 
   await db.transaction(async (tx) => {
+    if (input.appendedVersion !== undefined) {
+      const [appended] = await tx
+        .select({ id: libraryVersions.id, sourceKey: libraryVersions.sourceKey })
+        .from(libraryVersions)
+        .where(
+          and(
+            eq(libraryVersions.itemId, input.itemId),
+            eq(libraryVersions.version, input.appendedVersion),
+          ),
+        );
+      if (appended?.sourceKey) {
+        await tx
+          .update(libraryVersions)
+          .set({ sourceKey: `${appended.sourceKey}:rolled_back:${Date.now()}` })
+          .where(eq(libraryVersions.id, appended.id));
+      }
+    }
+
     await appendLibraryVersion(tx, input.itemId, {
       storageKey: target.storageKey,
       size: target.size,

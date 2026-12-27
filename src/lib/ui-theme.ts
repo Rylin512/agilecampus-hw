@@ -5,9 +5,19 @@ import { useCallback, useSyncExternalStore } from "react";
 export type UiTheme = "soft" | "glass";
 
 export const UI_THEME_STORAGE_KEY = "ui-theme";
+export const UI_THEME_COOKIE_NAME = "ac_ui_theme";
 export const DEFAULT_UI_THEME: UiTheme = "soft";
 
 const listeners = new Set<() => void>();
+
+function writeThemeCookie(theme: UiTheme): void {
+  if (typeof document === "undefined") return;
+  try {
+    document.cookie = `${UI_THEME_COOKIE_NAME}=${theme}; path=/; max-age=31536000; samesite=lax`;
+  } catch {
+    // 忽略 cookie 写入异常
+  }
+}
 
 export function isUiTheme(value: unknown): value is UiTheme {
   return value === "soft" || value === "glass";
@@ -34,6 +44,7 @@ export function setUiTheme(theme: UiTheme): void {
   if (typeof document !== "undefined") {
     document.documentElement.dataset.ui = theme;
   }
+  writeThemeCookie(theme);
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(UI_THEME_STORAGE_KEY, theme);
@@ -55,6 +66,7 @@ function subscribe(listener: () => void): () => void {
     if (e.key !== UI_THEME_STORAGE_KEY) return;
     const next = isUiTheme(e.newValue) ? e.newValue : DEFAULT_UI_THEME;
     document.documentElement.dataset.ui = next;
+    writeThemeCookie(next);
     listener();
   };
   window.addEventListener("storage", onStorage);

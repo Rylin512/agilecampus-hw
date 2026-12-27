@@ -1,0 +1,53 @@
+/* 团队资源占用记录：统一卡片 + 分区状态点 + 强调色 */
+
+.ru-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* 浅色 Soft UI：占用中用薄荷绿 Mint，已结束用低饱和石板灰 */
+.ru-dot-active {
+  background-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+}
+
+.ru-dot-ended {
+  background-color: #cbd5e1;
+}
+
+.ac-badge.ru-badge-active {
+  background-color: #d1fae5;
+  color: #047857;
+}
+
+.ru-count {
+  color: #059669;
+}
+
+/* 暗夜玻璃（html[data-ui="glass"]）：遵循全站香槟金单一强调色规范 */
+html[data-ui="glass"] .ru-dot-active {
+  background-color: var(--color-champagne);
+  box-shadow: 0 0 0 3px rgba(228, 184, 99, 0.22);
+}
+
+html[data-ui="glass"] .ru-dot-ended {
+  background-color: rgba(148, 174, 207, 0.36);
+}
+
+html[data-ui="glass"] .ac-badge.ru-badge-active {
+  background-color: rgba(228, 184, 99, 0.16);
+  border: 1px solid rgba(228, 184, 99, 0.38);
+  color: var(--color-champagne);
+}
+
+html[data-ui="glass"] .ru-count {
+  color: var(--color-champagne);
+}
+
+/* 暗夜玻璃下选中胶囊使用深墨字保证香槟金底高对比度 */
+html[data-ui="glass"] .ac-badge.ru-chip-active {
+  color: var(--color-night-deep);
+}

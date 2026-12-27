@@ -3,7 +3,14 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
-import { createTask, updateTask, setTaskSuccessors, toggleProjectTaskPin } from "@/lib/task";
+import {
+  createTask,
+  deleteTask,
+  updateTask,
+  setTaskPredecessors,
+  setTaskSuccessors,
+  toggleProjectTaskPin,
+} from "@/lib/task";
 import { setTaskProperties } from "@/lib/properties";
 import {
   addTaskPlanSegment,
@@ -59,8 +66,32 @@ export async function createTaskAction(
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const { projectId, ...input } = parsed.data;
+  const predecessorIds = formData
+    .getAll("predecessorIds")
+    .map(String)
+    .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
+  const successorIds = formData
+    .getAll("successorIds")
+    .map(String)
+    .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
+  if (predecessorIds.some((id) => successorIds.includes(id))) {
+    return { error: "同一任务不能同时设为前置任务和后置任务" };
+  }
   try {
-    await createTask(session.user.id, projectId, input);
+    const created = await createTask(session.user.id, projectId, input);
+    if (predecessorIds.length > 0 || successorIds.length > 0) {
+      try {
+        if (predecessorIds.length > 0) {
+          await setTaskPredecessors(session.user.id, created.id, predecessorIds);
+        }
+        if (successorIds.length > 0) {
+          await setTaskSuccessors(session.user.id, created.id, successorIds);
+        }
+      } catch (depErr) {
+        await deleteTask(session.user.id, created.id).catch(() => {});
+        throw depErr;
+      }
+    }
   } catch (e) {
     if (e instanceof ForbiddenError) return { error: "没有权限创建任务" };
     if (e instanceof AppError) return { error: e.message };
@@ -351,6 +382,11 @@ export async function updateTaskAction(
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const { taskId, projectId, ...patch } = parsed.data;
+  const hasPredecessorField = formData.get("predecessorFieldPresent") === "1";
+  const predecessorIds = formData
+    .getAll("predecessorIds")
+    .map(String)
+    .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
   const successorIds = formData
     .getAll("successorIds")
     .map(String)
@@ -359,6 +395,12 @@ export async function updateTaskAction(
     .getAll("labelIds")
     .map(String)
     .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
+  if (
+    hasPredecessorField &&
+    predecessorIds.some((id) => successorIds.includes(id))
+  ) {
+    return { error: "同一任务不能同时设为前置任务和后置任务" };
+  }
   try {
     await updateTask(session.user.id, taskId, {
       title: patch.title,
@@ -375,6 +417,11 @@ export async function updateTaskAction(
     await setTaskSuccessors(session.user.id, taskId, successorIds, {
       preserveCrossLevelIfSiblingSetUnchanged: true,
     });
+    if (hasPredecessorField) {
+      await setTaskPredecessors(session.user.id, taskId, predecessorIds, {
+        preserveCrossLevelIfSiblingSetUnchanged: true,
+      });
+    }
     await setTaskLabels(session.user.id, taskId, labelIds);
   } catch (e) {
     if (e instanceof ForbiddenError) return { error: "没有权限修改任务" };

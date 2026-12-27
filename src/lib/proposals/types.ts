@@ -61,6 +61,9 @@ export type ProposalDecideChannel =
 
 export type ProposalDecideAction = "commit" | "reject" | "rollback";
 
+/** 草案态新建任务的子任务占位父 ID：落库时自动绑定同批次新建的父任务 */
+export const DRAFT_PARENT_TASK_ID = "__draft_parent__";
+
 export type GuardrailCheckKey =
   | "entity"
   | "dag"
@@ -212,6 +215,8 @@ export interface ProposalView {
   panguAuditStatus: PanguAuditStatus;
   panguAuditNote: string | null;
   operations: ProposalOperation[];
+  /** 是否已被人工编辑过（存在 AI 原始方案备份，支持一键恢复默认方案） */
+  hasManualEdits?: boolean;
   beforeSnapshot: ProposalBeforeSnapshot | null;
   guardrailReport: GuardrailReport;
   decidedById: string | null;

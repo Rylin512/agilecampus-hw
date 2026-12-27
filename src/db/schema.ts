@@ -207,6 +207,7 @@ export const dmGroups = pgTable("dm_groups", {
   ownerId: uuid("owner_id")
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
+  aiSentinelEnabled: boolean("ai_sentinel_enabled").notNull().default(true),
   createdAt: dbTimestampNow("created_at").notNull(),
 });
 
@@ -1385,6 +1386,8 @@ export const aiProposals = pgTable(
     panguAuditStatus: text("pangu_audit_status").notNull().default("pending"),
     panguAuditNote: text("pangu_audit_note"),
     operationsJson: jsonb("operations_json").$type<unknown[]>().notNull(),
+    // 首次人工编辑提案时备份 AI 原始操作列表，支持一键恢复 AI 默认方案
+    originalOperationsJson: jsonb("original_operations_json").$type<unknown[]>(),
     beforeSnapshotJson: jsonb("before_snapshot_json").$type<unknown>(),
     guardrailReportJson: jsonb("guardrail_report_json").$type<unknown>().notNull(),
     decidedById: uuid("decided_by_id").references(() => users.id, { onDelete: "set null" }),
