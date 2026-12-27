@@ -10,12 +10,13 @@ import {
   users,
 } from "@/db/schema";
 import { getProjectForUser } from "@/lib/project";
-import type {
-  GuardrailCheckItem,
-  GuardrailCheckKey,
-  GuardrailReport,
-  GuardrailStatus,
-  ProposalOperation,
+import {
+  DRAFT_PARENT_TASK_ID,
+  type GuardrailCheckItem,
+  type GuardrailCheckKey,
+  type GuardrailReport,
+  type GuardrailStatus,
+  type ProposalOperation,
 } from "./types";
 
 const CHECK_LABELS: Record<GuardrailCheckKey, string> = {
@@ -53,13 +54,19 @@ function isDate(value: string | null | undefined): value is string {
 }
 
 function uniqueTaskIds(operations: ProposalOperation[]): string[] {
+  const hasDraftParent = operations.some((op) => op.kind === "create_task");
+  const isDraftRef = (id: string) => hasDraftParent && id === DRAFT_PARENT_TASK_ID;
   const out = new Set<string>();
   for (const op of operations) {
     if (op.kind === "update_task" || op.kind === "upload_attachment") out.add(op.taskId);
-    if (op.kind === "create_subtask") out.add(op.parentTaskId);
+    if (op.kind === "create_subtask") {
+      if (!isDraftRef(op.parentTaskId)) out.add(op.parentTaskId);
+    }
     if (op.kind === "edit_links") {
-      out.add(op.predecessorId);
-      for (const id of [...op.add, ...op.remove]) out.add(id);
+      if (!isDraftRef(op.predecessorId)) out.add(op.predecessorId);
+      for (const id of [...op.add, ...op.remove]) {
+        if (!isDraftRef(id)) out.add(id);
+      }
     }
   }
   return [...out];
@@ -185,11 +192,21 @@ export async function runGuardrail(input: GuardrailInput): Promise<GuardrailRepo
       for (const edge of edges) addEdge(edge.predecessorId, edge.successorId);
 
       let problem = "";
+      const parentOf = (id: string): string | null | undefined => {
+        if (id === DRAFT_PARENT_TASK_ID) return null; // create_task 均为顶层任务
+        return taskById.get(id)?.parentTaskId;
+      };
       for (const op of linkOps) {
         for (const id of op.remove) graph.get(op.predecessorId)?.delete(id);
         for (const id of op.add) {
           if (id === op.predecessorId) {
             problem = "后置任务不能是任务自身";
+            break;
+          }
+          const predParent = parentOf(op.predecessorId);
+          const succParent = parentOf(id);
+          if (predParent !== undefined && succParent !== undefined && predParent !== succParent) {
+            problem = "前置与后置任务须同级（同一父任务或同为顶层任务）";
             break;
           }
           addEdge(op.predecessorId, id);

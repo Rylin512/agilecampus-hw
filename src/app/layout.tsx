@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { Inter } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
@@ -22,17 +23,21 @@ export const metadata: Metadata = {
   description: "面向高校团队的 Agent 驱动轻量项目管理平台",
 };
 
-const UI_THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("ui-theme");document.documentElement.dataset.ui=(t==="glass"||t==="soft")?t:"soft";}catch(e){document.documentElement.dataset.ui="soft";}})();`;
+const UI_THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("ui-theme");if(t==="glass"||t==="soft"){document.documentElement.dataset.ui=t;document.cookie="ac_ui_theme="+t+"; path=/; max-age=31536000; samesite=lax";}}catch(e){}})();`;
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const cookieStore = await cookies();
+  const cookieTheme = cookieStore.get("ac_ui_theme")?.value;
+  const initialTheme = cookieTheme === "glass" ? "glass" : "soft";
+
   return (
     <html
       lang="zh-CN"
-      data-ui="soft"
+      data-ui={initialTheme}
       suppressHydrationWarning
       className={`${inter.variable} ${fraunces.variable} h-full antialiased`}
     >

@@ -184,19 +184,24 @@ export function GuardrailShieldModal({
       onClick={onClose}
     >
       <div
-        className="ghost-shield-modal glass-panel ac-modal-in"
+        className="ghost-shield-modal ac-dialog-panel ac-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 顶部标题栏 */}
-        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <div className="flex items-start justify-between gap-3 px-6 pb-3 pt-5">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span
+                aria-hidden
+                className="ghost-shield-icon grid h-7 w-7 shrink-0 place-items-center rounded-full"
+              >
+                <IconShield className="h-3.5 w-3.5" />
+              </span>
               <span
                 id="ghost-shield-title"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-heading"
+                className="font-display text-base font-semibold text-ink-heading"
               >
-                <IconShield className="h-3.5 w-3.5 shrink-0 text-ink-soft" />
-                <span>防幻觉 6 维确定性护栏体检</span>
+                防幻觉 6 维确定性护栏体检
               </span>
               <span
                 className={`ghost-tag ${
@@ -206,39 +211,39 @@ export function GuardrailShieldModal({
                 {guardrailReport.scoreText}
               </span>
             </div>
-            <p className="mt-1 text-xs text-ink-faint">
+            <p className="mt-2 text-sm font-medium text-ink">{proposal.title}</p>
+            <p className="mt-0.5 text-xs text-ink-faint">
               来源：{proposal.agentLabel}
               {proposal.projectName ? ` · ${proposal.projectName}` : ""}
             </p>
-            <p className="mt-1.5 text-sm font-medium text-ink">{proposal.title}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭体检弹窗"
-            className="ghost-btn ghost-btn--ghost shrink-0 p-1.5"
+            className="ghost-shield-close grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-faint transition-colors"
           >
-            <IconX className="h-3.5 w-3.5" />
+            <IconX className="h-4 w-4" />
           </button>
         </div>
 
         {/* 滚动内容区 */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div className="ghost-shield-body min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-3">
           {/* 1. 6 维确定性校验清单 */}
           <section>
-            <h4 className="mb-2 text-xs font-medium text-ink-soft">
+            <h4 className="mb-2.5 text-xs font-semibold tracking-wide text-ink-soft">
               确定性护栏校验清单（{guardrailReport.checks.length} 项）
             </h4>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-2.5 sm:grid-cols-2">
               {guardrailReport.checks.map((item) => {
                 const meta = checkStatusMeta(item.status);
                 return (
                   <div
                     key={item.key}
-                    className="ghost-shield-item glass-card-readable flex flex-col gap-1"
+                    className="ghost-shield-item flex flex-col gap-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-ink">{item.label}</span>
+                      <span className="text-xs font-semibold text-ink">{item.label}</span>
                       <span className={`ghost-tag ${meta.tagClass}`}>
                         {item.status === "pass" ? (
                           <IconCheck className="h-3 w-3 shrink-0" />
@@ -258,9 +263,9 @@ export function GuardrailShieldModal({
           </section>
 
           {/* 2. 盘古研判说明 */}
-          <section className="ghost-shield-item glass-card-readable space-y-1.5">
+          <section className="ghost-shield-item space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-xs font-medium text-ink">盘古大模型复核研判</h4>
+              <h4 className="text-xs font-semibold text-ink">盘古大模型复核研判</h4>
               <span className={`ghost-tag ${audit.tagClass}`}>{audit.text}</span>
             </div>
             {proposal.panguAuditNote && (
@@ -273,20 +278,20 @@ export function GuardrailShieldModal({
 
           {/* 3. 待执行原子操作列表 */}
           <section>
-            <h4 className="mb-2 text-xs font-medium text-ink-soft">
+            <h4 className="mb-2.5 text-xs font-semibold tracking-wide text-ink-soft">
               原子变更操作明细（{proposal.operations.length} 项）
             </h4>
-            <ul className="space-y-2">
+            <ul className="space-y-2.5">
               {proposal.operations.map((op, idx) => {
                 const desc = describeOperation(op);
                 return (
                   <li
                     key={`${op.kind}-${idx}`}
-                    className="ghost-shield-item glass-card-readable space-y-1"
+                    className="ghost-shield-item space-y-1.5"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="ghost-tag ghost-tag--neutral">{desc.badge}</span>
-                      <span className="text-xs font-medium text-ink">{desc.headline}</span>
+                      <span className="text-xs font-semibold text-ink">{desc.headline}</span>
                     </div>
                     {desc.details.length > 0 && (
                       <div className="space-y-0.5 pl-0.5 text-xs text-ink-soft">
@@ -305,19 +310,19 @@ export function GuardrailShieldModal({
         </div>
 
         {/* 底部操作栏 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
+        <div className="ghost-shield-footer flex flex-wrap items-center justify-between gap-3 px-6 py-4">
           <span className="text-xs text-ink-faint">
             {guardrailReport.passed
               ? "硬约束校验已通过，落库后 30 秒内支持一键回滚"
               : "存在未通过的硬约束拦截项，已禁用一键落库"}
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {canDecide && onReject && (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => onReject(proposal.id)}
-                className="ghost-btn ghost-btn--ghost-danger"
+                className="ac-btn-ghost px-3.5 py-2 text-xs hover:text-high"
               >
                 忽略
               </button>
@@ -332,18 +337,11 @@ export function GuardrailShieldModal({
                     : "存在失败的护栏校验项，暂不可一键落库"
                 }
                 onClick={() => onCommit(proposal.id)}
-                className="ghost-btn ghost-btn--soft-primary"
+                className="ac-btn px-4 py-2 text-xs"
               >
                 {busy ? "落库中…" : "采纳落库"}
               </button>
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="ghost-btn ghost-btn--ghost"
-            >
-              关闭
-            </button>
           </div>
         </div>
       </div>

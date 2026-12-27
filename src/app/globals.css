@@ -791,6 +791,41 @@ html[data-ui="glass"] ::-webkit-scrollbar-thumb:hover {
 html[data-ui="glass"] ::-webkit-scrollbar-corner {
   background: transparent;
 }
+html[data-ui="glass"] ::-webkit-scrollbar-button {
+  display: none;
+  height: 0;
+  width: 0;
+}
+
+/* 弹层/小列表用无箭头极细滚动条 */
+.ac-thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
+}
+.ac-thin-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.ac-thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ac-thin-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background-color: rgba(148, 163, 184, 0.42);
+}
+.ac-thin-scroll::-webkit-scrollbar-button {
+  display: none;
+  height: 0;
+  width: 0;
+}
+html[data-ui="glass"] .ac-thin-scroll {
+  scrollbar-color: rgba(124, 156, 196, 0.36) transparent;
+}
+html[data-ui="glass"] .ac-thin-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(124, 156, 196, 0.36);
+}
+html[data-ui="glass"] .ac-thin-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(228, 184, 99, 0.5);
+}
 
 /* 深墨夜景底 + 大半径柔光斑（禁用紫粉渐变） */
 html[data-ui="glass"] body {

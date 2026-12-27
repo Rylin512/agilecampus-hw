@@ -64,9 +64,13 @@ async function validateMilestone(projectId: string, milestoneId: string) {
   if (!m) throw new AppError("里程碑不属于该项目");
 }
 
-// 父任务须存在且同项目——防跨项目挂载
-async function validateParentTask(projectId: string, parentTaskId: string) {
-  const [p] = await db
+// 父任务须存在且同项目——防跨项目挂载（支持传入事务连接，兼容同事务新建父任务后再建子任务）
+async function validateParentTask(
+  projectId: string,
+  parentTaskId: string,
+  exec: typeof db | DbTx = db,
+) {
+  const [p] = await exec
     .select({ id: tasks.id })
     .from(tasks)
     .where(and(eq(tasks.id, parentTaskId), eq(tasks.projectId, projectId)));
@@ -119,7 +123,7 @@ export async function createTask(
   const access = await requireTaskWrite(actorId, projectId);
   if (input.assigneeId) await validateAssignee(access.project.teamId, input.assigneeId);
   if (input.milestoneId) await validateMilestone(projectId, input.milestoneId);
-  if (input.parentTaskId) await validateParentTask(projectId, input.parentTaskId);
+  if (input.parentTaskId) await validateParentTask(projectId, input.parentTaskId, exec);
   validateTaskDates(access.project, input.startDate, input.dueDate);
   // 属性值在建任务前先校验：非法值整个 createTask 报错，不留半截任务
   const resolvedProps =
@@ -649,6 +653,105 @@ export async function setTaskSuccessors(
       await tx
         .insert(taskDependencies)
         .values(uniqueIds.map((sid) => ({ predecessorId, successorId: sid })));
+    }
+  });
+}
+
+// 设置 successor 的前置任务（先删旧再插新），与 setTaskSuccessors 双向对称：
+// 前置任务须与当前任务同级；自环与直接/间接环一律拒绝。
+export async function setTaskPredecessors(
+  actorId: string,
+  successorId: string,
+  predecessorIds: string[],
+  opts?: { preserveCrossLevelIfSiblingSetUnchanged?: boolean },
+) {
+  const [succ] = await db.select().from(tasks).where(eq(tasks.id, successorId));
+  if (!succ) throw new AppError("任务不存在");
+  await requireTaskWrite(actorId, succ.projectId);
+
+  const uniqueIds = [...new Set(predecessorIds)];
+
+  if (opts?.preserveCrossLevelIfSiblingSetUnchanged) {
+    const current = await db
+      .select({
+        predecessorId: taskDependencies.predecessorId,
+        parentTaskId: tasks.parentTaskId,
+      })
+      .from(taskDependencies)
+      .innerJoin(tasks, eq(taskDependencies.predecessorId, tasks.id))
+      .where(eq(taskDependencies.successorId, successorId));
+    const currentSiblingIds = current
+      .filter((row) => row.parentTaskId === succ.parentTaskId)
+      .map((row) => row.predecessorId);
+    if (sameIdSet(currentSiblingIds, uniqueIds)) return;
+  }
+
+  if (uniqueIds.includes(successorId)) {
+    throw new AppError("前置任务不可构成循环");
+  }
+
+  const predecessors = uniqueIds.length
+    ? await db
+        .select({
+          id: tasks.id,
+          projectId: tasks.projectId,
+          parentTaskId: tasks.parentTaskId,
+        })
+        .from(tasks)
+        .where(inArray(tasks.id, uniqueIds))
+    : [];
+
+  if (
+    predecessors.length !== uniqueIds.length ||
+    predecessors.some((p) => p.projectId !== succ.projectId)
+  ) {
+    throw new AppError("前置任务不属于该项目");
+  }
+
+  if (predecessors.some((p) => p.parentTaskId !== succ.parentTaskId)) {
+    throw new AppError("前置任务须与当前任务同级");
+  }
+
+  if (uniqueIds.length > 0) {
+    // 间接环：沿正向出边找出所有从当前任务可达的下游任务；待设前置若在其中，加边即环。
+    const projectEdges = await db
+      .select({
+        predecessorId: taskDependencies.predecessorId,
+        successorId: taskDependencies.successorId,
+      })
+      .from(taskDependencies)
+      .innerJoin(tasks, eq(taskDependencies.predecessorId, tasks.id))
+      .where(eq(tasks.projectId, succ.projectId));
+
+    const outgoing = new Map<string, string[]>();
+    for (const edge of projectEdges) {
+      const list = outgoing.get(edge.predecessorId) ?? [];
+      list.push(edge.successorId);
+      outgoing.set(edge.predecessorId, list);
+    }
+
+    const descendants = new Set<string>([successorId]);
+    const stack = [successorId];
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      for (const child of outgoing.get(current) ?? []) {
+        if (descendants.has(child)) continue;
+        descendants.add(child);
+        stack.push(child);
+      }
+    }
+
+    if (uniqueIds.some((id) => descendants.has(id))) {
+      throw new AppError("前置任务不可构成循环");
+    }
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.delete(taskDependencies).where(eq(taskDependencies.successorId, successorId));
+    if (uniqueIds.length > 0) {
+      await tx
+        .insert(taskDependencies)
+        .values(uniqueIds.map((pid) => ({ predecessorId: pid, successorId })));
     }
   });
 }

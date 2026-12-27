@@ -42,6 +42,7 @@ export type GroupInfo = {
   name: string;
   ownerId: string;
   amOwner: boolean;
+  aiSentinelEnabled: boolean;
   memberCount: number;
   // 群主排第一，其余按入群时间；同批入群的 joinedAt 相同，再按 userId 兜底
   members: GroupMemberView[];
@@ -63,6 +64,7 @@ export type GroupConversation = {
   groupId: string;
   name: string;
   memberCount: number;
+  aiSentinelEnabled: boolean;
   // 最近一条消息预览（文件消息为「[文件] 文件名」）；null=建群后还没人说过话
   preview: string | null;
   lastAt: string | null; // ISO
@@ -144,7 +146,12 @@ async function requireMembership(groupId: string, userId: string) {
 
 export async function getGroupInfo(actorId: string, groupId: string): Promise<GroupInfo> {
   const [group] = await db
-    .select({ id: dmGroups.id, name: dmGroups.name, ownerId: dmGroups.ownerId })
+    .select({
+      id: dmGroups.id,
+      name: dmGroups.name,
+      ownerId: dmGroups.ownerId,
+      aiSentinelEnabled: dmGroups.aiSentinelEnabled,
+    })
     .from(dmGroups)
     .where(eq(dmGroups.id, groupId));
   if (!group) throw new AppError("群聊不存在或已解散");
@@ -173,6 +180,7 @@ export async function getGroupInfo(actorId: string, groupId: string): Promise<Gr
     name: group.name,
     ownerId: group.ownerId,
     amOwner: group.ownerId === actorId,
+    aiSentinelEnabled: group.aiSentinelEnabled ?? true,
     memberCount: rows.length,
     members: rows.map((r) => ({
       userId: r.userId,
@@ -328,6 +336,7 @@ export async function listGroupConversations(actorId: string): Promise<GroupConv
     .select({
       groupId: dmGroupMembers.groupId,
       name: dmGroups.name,
+      aiSentinelEnabled: dmGroups.aiSentinelEnabled,
       joinedAt: dmGroupMembers.joinedAt,
     })
     .from(dmGroupMembers)
@@ -401,6 +410,7 @@ export async function listGroupConversations(actorId: string): Promise<GroupConv
         groupId: m.groupId,
         name: m.name,
         memberCount: countByGroup.get(m.groupId) ?? 1,
+        aiSentinelEnabled: m.aiSentinelEnabled ?? true,
         preview: msg
           ? msg.attachmentFilename
             ? `[文件] ${msg.attachmentFilename}`
@@ -699,9 +709,40 @@ export async function sendGroupMessage(
     await deleteBlob(blob?.storageKey);
     throw e;
   }
-  // 尾部听诊钩子：不 await、不抛错，绝不改变「消息已发出」的结果。
-  void maybeCreateChatProposal({ actorId, groupId, messageId, content }).catch(() => {});
+  const [group] = await db
+    .select({ aiSentinelEnabled: dmGroups.aiSentinelEnabled })
+    .from(dmGroups)
+    .where(eq(dmGroups.id, groupId));
+  if (group?.aiSentinelEnabled !== false) {
+    // 尾部听诊钩子：不 await、不抛错，绝不改变「消息已发出」的结果。
+    void maybeCreateChatProposal({ actorId, groupId, messageId, content }).catch(() => {});
+  }
   return messageId;
+}
+
+/** 切换群聊 AI 听诊开关：所有有效群成员均可切换 */
+export async function setGroupAiSentinel(
+  actorId: string,
+  groupId: string,
+  enabled: boolean,
+): Promise<{ groupId: string; aiSentinelEnabled: boolean }> {
+  const [group] = await db
+    .select({ id: dmGroups.id })
+    .from(dmGroups)
+    .where(eq(dmGroups.id, groupId));
+  if (!group) throw new AppError("群聊不存在或已解散");
+  await requireMembership(groupId, actorId);
+
+  const [updated] = await db
+    .update(dmGroups)
+    .set({ aiSentinelEnabled: enabled })
+    .where(eq(dmGroups.id, groupId))
+    .returning({
+      groupId: dmGroups.id,
+      aiSentinelEnabled: dmGroups.aiSentinelEnabled,
+    });
+  if (!updated) throw new AppError("群聊不存在或已解散");
+  return updated;
 }
 
 // —— 成员操作 ——

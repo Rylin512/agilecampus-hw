@@ -108,10 +108,14 @@ export async function maybeCreateChatProposal(input: {
   if (existing) return;
 
   const [group] = await db
-    .select({ id: dmGroups.id, name: dmGroups.name })
+    .select({
+      id: dmGroups.id,
+      name: dmGroups.name,
+      aiSentinelEnabled: dmGroups.aiSentinelEnabled,
+    })
     .from(dmGroups)
     .where(eq(dmGroups.id, input.groupId));
-  if (!group) return;
+  if (!group || !group.aiSentinelEnabled) return;
   const memberRows = await db
     .select({ userId: dmGroupMembers.userId })
     .from(dmGroupMembers)

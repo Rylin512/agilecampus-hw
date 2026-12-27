@@ -35,14 +35,15 @@ import { runGuardrail } from "./guardrail";
 import { broadcastProject } from "./events";
 import { emitProposalWebhook } from "./outbound-webhook";
 import { reviewProposalWithPangu } from "./pangu-guardian";
-import type {
-  DecideProposalInput,
-  DecideProposalResponse,
-  PanguAuditStatus,
-  ProposalBeforeSnapshot,
-  ProposalOperation,
-  ProposalView,
-  SubmitProposalInput,
+import {
+  DRAFT_PARENT_TASK_ID,
+  type DecideProposalInput,
+  type DecideProposalResponse,
+  type PanguAuditStatus,
+  type ProposalBeforeSnapshot,
+  type ProposalOperation,
+  type ProposalView,
+  type SubmitProposalInput,
 } from "./types";
 
 const WRITE_ROLES = new Set(["admin", "student"]);
@@ -99,6 +100,87 @@ async function getProposalView(proposalId: string): Promise<ProposalView | null>
   const [row] = await db.select().from(aiProposals).where(eq(aiProposals.id, proposalId));
   if (!row) return null;
   return (await hydrateRows([row]))[0] ?? null;
+}
+
+/** 读取单条提案（校验项目访问权限，供幽灵详情页与 GET /api/proposals/[proposalId] 使用） */
+export async function getProposalForUser(
+  actorId: string,
+  proposalId: string,
+): Promise<ProposalView | null> {
+  const [row] = await db.select().from(aiProposals).where(eq(aiProposals.id, proposalId));
+  if (!row) return null;
+  const access = await getProjectForUser(actorId, row.projectId);
+  if (!access) throw new ForbiddenError();
+  return (await hydrateRows([row]))[0] ?? null;
+}
+
+/** 编辑待审幽灵提案内容（或一键恢复 AI 原始方案），并立即重跑 6 维护栏与广播 SSE */
+export async function updateProposalDraft(
+  actorId: string,
+  proposalId: string,
+  input: {
+    title?: string;
+    operations?: ProposalOperation[];
+    resetToOriginal?: boolean;
+  },
+): Promise<ProposalView> {
+  const [proposal] = await db.select().from(aiProposals).where(eq(aiProposals.id, proposalId));
+  if (!proposal) throw new AppError("提案不存在");
+  const access = await getProjectForUser(actorId, proposal.projectId);
+  if (!access) throw new ForbiddenError();
+  if (!WRITE_ROLES.has(access.role)) throw new ForbiddenError("当前角色没有编辑提案权限");
+  if (proposal.status !== "pending") throw conflict("只有待审状态的提案可以编辑");
+
+  if (input.resetToOriginal) {
+    const originalOps = (
+      Array.isArray(proposal.originalOperationsJson)
+        ? proposal.originalOperationsJson
+        : proposal.operationsJson
+    ) as ProposalOperation[];
+    const refreshedOps = await refreshOperationsOptimisticLock(proposal.projectId, originalOps);
+    const report = await runGuardrail({
+      actorId,
+      projectId: proposal.projectId,
+      operations: refreshedOps,
+    });
+    await db
+      .update(aiProposals)
+      .set({
+        operationsJson: refreshedOps,
+        originalOperationsJson: null,
+        guardrailReportJson: report,
+      })
+      .where(and(eq(aiProposals.id, proposalId), eq(aiProposals.status, "pending")));
+    const view = (await getProposalView(proposalId))!;
+    broadcastProject(proposal.projectId, { type: "proposal.updated", proposal: view });
+    return view;
+  }
+
+  const nextOps = input.operations;
+  if (!Array.isArray(nextOps) || nextOps.length === 0) {
+    throw new AppError("提案至少需要包含一项变更操作");
+  }
+  const nextTitle = input.title?.trim() ? input.title.trim().slice(0, 120) : proposal.title;
+  const originalBackup = proposal.originalOperationsJson ?? proposal.operationsJson;
+  const report = await runGuardrail({
+    actorId,
+    projectId: proposal.projectId,
+    operations: nextOps,
+  });
+
+  await db
+    .update(aiProposals)
+    .set({
+      title: nextTitle,
+      operationsJson: nextOps,
+      originalOperationsJson: originalBackup,
+      guardrailReportJson: report,
+    })
+    .where(and(eq(aiProposals.id, proposalId), eq(aiProposals.status, "pending")));
+
+  const view = (await getProposalView(proposalId))!;
+  broadcastProject(proposal.projectId, { type: "proposal.updated", proposal: view });
+  return view;
 }
 
 export async function listProjectProposals(
@@ -243,7 +325,9 @@ async function captureSnapshot(
   const ids = new Set<string>();
   for (const op of operations) {
     if (op.kind === "update_task" || op.kind === "upload_attachment") ids.add(op.taskId);
-    if (op.kind === "edit_links") ids.add(op.predecessorId);
+    if (op.kind === "edit_links" && op.predecessorId !== DRAFT_PARENT_TASK_ID) {
+      ids.add(op.predecessorId);
+    }
   }
   const rows = ids.size
     ? await db
@@ -365,6 +449,9 @@ async function applyOperations(
           break;
         }
         case "create_subtask": {
+          const resolvedParentId =
+            op.parentTaskId === DRAFT_PARENT_TASK_ID ? createdTaskIds[0] : op.parentTaskId;
+          if (!resolvedParentId) throw new AppError("缺少有效的父任务");
           const created = await createTask(
             actorId,
             projectId,
@@ -373,7 +460,7 @@ async function applyOperations(
               assigneeId: op.assigneeId ?? undefined,
               dueDate: op.dueDate ?? undefined,
               priority: op.priority,
-              parentTaskId: op.parentTaskId,
+              parentTaskId: resolvedParentId,
             },
             { tx },
           );
@@ -396,10 +483,15 @@ async function applyOperations(
   for (let opIndex = 0; opIndex < operations.length; opIndex++) {
     const op = operations[opIndex];
     if (op.kind === "edit_links") {
+      const resolveId = (id: string) =>
+        id === DRAFT_PARENT_TASK_ID ? (createdTaskIds[0] ?? id) : id;
+      const predId = resolveId(op.predecessorId);
+      const addIds = op.add.map(resolveId);
+      const removeIds = op.remove.map(resolveId);
       await applyTaskSuccessorDelta(
         actorId,
-        op.predecessorId,
-        { add: op.add, remove: op.remove },
+        predId,
+        { add: addIds, remove: removeIds },
         { projectId },
       );
     }
@@ -443,6 +535,14 @@ async function rollbackAppliedOperations(
 ) {
   for (const op of operations) {
     if (op.kind === "edit_links") {
+      // 涉及新建草稿任务的边会随下方 restoreSnapshot 删除新建任务而自动级联清除
+      if (
+        op.predecessorId === DRAFT_PARENT_TASK_ID ||
+        op.add.includes(DRAFT_PARENT_TASK_ID) ||
+        op.remove.includes(DRAFT_PARENT_TASK_ID)
+      ) {
+        continue;
+      }
       await applyTaskSuccessorDelta(
         actorId,
         op.predecessorId,
@@ -463,9 +563,41 @@ async function rollbackAppliedOperations(
       actorId,
       itemId: write.itemId,
       rollbackToVersion: write.rollbackToVersion,
+      appendedVersion: write.appendedVersion,
     }).catch(() => {});
   }
   await restoreSnapshot(projectId, snapshot, createdTaskIds, createdSkillIds);
+}
+
+/** 回滚还原任务后刷新 update_task 的乐观锁基线，避免再次采纳时被旧 updatedAt 误拦截 */
+async function refreshOperationsOptimisticLock(
+  projectId: string,
+  operations: ProposalOperation[],
+): Promise<ProposalOperation[]> {
+  const updateTaskIds = [
+    ...new Set(
+      operations
+        .filter(
+          (op): op is Extract<ProposalOperation, { kind: "update_task" }> =>
+            op.kind === "update_task",
+        )
+        .filter((op) => Boolean(op.expectedUpdatedAt))
+        .map((op) => op.taskId),
+    ),
+  ];
+  if (updateTaskIds.length === 0) return operations;
+
+  const rows = await db
+    .select({ id: tasks.id, updatedAt: tasks.updatedAt })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, projectId), inArray(tasks.id, updateTaskIds)));
+  const updatedAtMap = new Map(rows.map((r) => [r.id, r.updatedAt.toISOString()]));
+
+  return operations.map((op) => {
+    if (op.kind !== "update_task" || !op.expectedUpdatedAt) return op;
+    const latest = updatedAtMap.get(op.taskId);
+    return latest ? { ...op, expectedUpdatedAt: latest } : op;
+  });
 }
 
 const watchDraftSchema = z.object({
@@ -657,6 +789,7 @@ export async function decideProposal(
 
   if (input.action === "rollback") {
     const snapshot = (proposal.beforeSnapshotJson ?? null) as ProposalBeforeSnapshot | null;
+    // 先原子抢占为 rolled_back 防止并发重复回滚；业务还原完成后复位回 pending 供重新审阅
     const [updated] = await db
       .update(aiProposals)
       .set({
@@ -678,6 +811,24 @@ export async function decideProposal(
         snapshot?.createdSkillIds ?? [],
         snapshot?.skillFileWrites ?? [],
       );
+      const refreshedOps = await refreshOperationsOptimisticLock(proposal.projectId, operations);
+      const refreshedReport = await runGuardrail({
+        actorId,
+        projectId: proposal.projectId,
+        operations: refreshedOps,
+      });
+      await db
+        .update(aiProposals)
+        .set({
+          status: "pending",
+          decidedById: null,
+          decidedChannel: null,
+          decidedAt: null,
+          beforeSnapshotJson: null,
+          operationsJson: refreshedOps,
+          guardrailReportJson: refreshedReport,
+        })
+        .where(eq(aiProposals.id, proposalId));
     } catch (error) {
       await db
         .update(aiProposals)
@@ -686,7 +837,7 @@ export async function decideProposal(
       throw error;
     }
     const view = (await getProposalView(proposalId))!;
-    broadcastProject(proposal.projectId, { type: "proposal.decided", proposal: view });
+    broadcastProject(proposal.projectId, { type: "proposal.updated", proposal: view });
     emitProposalWebhook("proposal.decided", view);
     return { proposal: view };
   }

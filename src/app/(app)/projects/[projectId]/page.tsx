@@ -272,11 +272,11 @@ export default async function ProjectPage({
         />
       </ScrollReveal>
 
-      {/* 新建任务与附件中心并排一行：任务卡收窄，附件中心做固定宽度的入口卡 */}
+      {/* 新建任务与附件中心并排一行：右栏收窄至 23rem 给新建任务腾出空间 */}
       <ScrollReveal
         delay={40}
         className={`grid items-stretch gap-6 ${
-          canWrite ? "lg:grid-cols-[minmax(0,1fr)_30rem] lg:min-h-80" : ""
+          canWrite ? "lg:grid-cols-[minmax(0,1fr)_23rem] lg:min-h-80" : ""
         }`}
       >
         {canWrite && (
@@ -284,6 +284,7 @@ export default async function ProjectPage({
             projectId={projectId}
             members={members}
             milestones={projectMilestones.map((m) => ({ id: m.id, title: m.title }))}
+            topLevelTasks={topLevel.map((t) => ({ id: t.id, title: t.title }))}
             projectStart={project.startDate}
             projectEnd={project.endDate}
           />
@@ -307,9 +308,8 @@ export default async function ProjectPage({
         />
       </ScrollReveal>
 
-      {/* 底部信息区：最新记录 + 任务分布。两块与「新建任务」卡等高（20rem），
-          记录再多也只内部滚动，不再把页面撑长 */}
-      <ScrollReveal delay={40} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_30rem]">
+      {/* 底部信息区：最新记录 + 任务分布。右栏与上方附件中心同宽（23rem）保持垂直对齐 */}
+      <ScrollReveal delay={40} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="h-80" data-tutorial="project-activity">
           {/* 本项目专属口径：只统计该项目的记录（不限「分配给我」）；「清除记录」只清自己视角 */}
           <ActivityFeed

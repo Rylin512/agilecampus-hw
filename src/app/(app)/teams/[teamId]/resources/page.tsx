@@ -12,7 +12,8 @@ import { listMyResourceRequests } from "@/lib/approval";
 import { formatShortDateTime } from "@/lib/time";
 import { resolveUserTimeZone } from "@/lib/time-pref";
 import { ResourceForm } from "./resource-form";
-import { endResourceAction } from "./actions";
+import { ResourceUsageList } from "./resource-usage-list";
+import "./resources.css";
 
 function fmtDuration(min: number): string {
   if (min < 60) return `${min} 分钟`;
@@ -42,9 +43,19 @@ export default async function ResourcesPage({
   // 我的占用申请（无审核权成员提交待审批的那份），与任务完成审批同款的状态可见性
   const myRequests = await listMyResourceRequests(session.user.id, teamId);
   const active = usages.filter((u) => u.active);
-  const canEnd = (userId: string) => userId === session.user.id || me.role === "admin";
   // 有资源审核权（admin 或被勾选者）登记直接生效；其余成员登记转审批
   const needsApproval = !hasPermission(me.role, me, "resource");
+  const serializedUsages = usages.map((u) => ({
+    id: u.id,
+    resourceName: u.resourceName,
+    purpose: u.purpose,
+    userId: u.userId,
+    userName: u.userName,
+    startTime: u.startTime.toISOString(),
+    endTime: u.endTime ? u.endTime.toISOString() : null,
+    active: u.active,
+    durationMinutes: u.durationMinutes,
+  }));
 
   return (
     <main className="mx-auto max-w-3xl space-y-8 py-5 sm:py-8" data-tutorial="team-resources-page">
@@ -55,7 +66,7 @@ export default async function ResourcesPage({
         <h1 className="font-display text-2xl font-semibold text-ink">{team.name} · 资源占用</h1>
         <p className="text-sm text-ink-soft">
           登记谁在何时占用了哪项共享资源。当前{" "}
-          <span className="font-medium text-doing">{active.length}</span> 项占用中。
+          <span className="ru-count font-medium">{active.length}</span> 项占用中。
         </p>
       </header>
 
@@ -97,49 +108,14 @@ export default async function ResourcesPage({
         <StatCard title="按资源用时" rows={byResource.map((r) => ({ label: r.resourceName, minutes: r.totalMinutes }))} />
       </div>
 
-      {/* 占用记录 */}
-      <section className="space-y-3" data-tutorial="resource-list">
-        <h2 className="font-display text-lg font-semibold text-ink">占用记录</h2>
-        {usages.length === 0 ? (
-          <div className="ac-card p-8 text-center text-sm text-ink-soft">
-            暂无占用记录——用上方表单登记第一条。
-          </div>
-        ) : (
-          <ul className="space-y-2">
-            {usages.map((u) => (
-              <li
-                key={u.id}
-                className={`ac-card flex items-center justify-between gap-4 p-4 ${
-                  u.active ? "border-l-4 border-l-doing" : ""
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-ink">{u.resourceName}</span>
-                    {u.active ? (
-                      <span className="ac-badge bg-doing/12 text-doing">占用中</span>
-                    ) : (
-                      <span className="ac-badge bg-low-soft text-low">{fmtDuration(u.durationMinutes!)}</span>
-                    )}
-                    {u.purpose && <span className="text-xs text-ink-faint">· {u.purpose}</span>}
-                  </div>
-                  <p className="mt-0.5 text-xs text-ink-soft">
-                    {u.userName} · {formatShortDateTime(tz, u.startTime)}
-                    {u.endTime ? ` → ${formatShortDateTime(tz, u.endTime)}` : " 起"}
-                  </p>
-                </div>
-                {u.active && canEnd(u.userId) && (
-                  <form action={endResourceAction}>
-                    <input type="hidden" name="teamId" value={teamId} />
-                    <input type="hidden" name="usageId" value={u.id} />
-                    <button className="ac-btn-ghost whitespace-nowrap">结束占用</button>
-                  </form>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {/* 占用记录（含常驻筛选 + 占用中 / 已结束双分区） */}
+      <ResourceUsageList
+        teamId={teamId}
+        timeZone={tz}
+        currentUserId={session.user.id}
+        isAdmin={me.role === "admin"}
+        usages={serializedUsages}
+      />
     </main>
   );
 }
